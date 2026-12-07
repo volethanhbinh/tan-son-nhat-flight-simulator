@@ -58,11 +58,14 @@ Danh sách đầy đủ có trong game, mục "Phím điều khiển".
 - `src/game/`, `src/ui/`, `src/audio/`: luật chơi, giao diện, âm thanh
 - `tools/`: tải và đóng gói lại dữ liệu bản đồ (`npm run data:fetch`, `npm run data:build`). Chỉ cần khi muốn cập nhật bản đồ, dữ liệu đã đóng gói nằm sẵn trong `public/data/`.
 
-## Nguồn dữ liệu và giấy phép
+## Giấy phép
 
-- Bản đồ © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), giấy phép ODbL.
-- Ảnh vệ tinh: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0.
-- Phông chữ Be Vietnam Pro và B612 Mono, SIL Open Font License.
+Mã nguồn theo giấy phép [MIT](LICENSE). Dữ liệu và phông chữ có giấy phép riêng:
 
-Dòng ghi nguồn ở cuối màn hình chính là điều kiện của giấy phép dữ liệu, hãy giữ lại khi phát hành.
-Các hãng bay trong game là hư cấu. Game không liên quan tới Airbus hay Microsoft và không dùng để huấn luyện bay thật.
+- `public/data/city.binz` và `public/data/airport.json`: bản đồ © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), giấy phép ODbL 1.0.
+- `public/data/sat_near.jpg` và `public/data/sat_far.jpg`: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0.
+- Phông chữ Be Vietnam Pro và B612 Mono: SIL Open Font License 1.1.
+
+Chi tiết về dữ liệu nằm ở [public/data/LICENSE.md](public/data/LICENSE.md). Dòng ghi nguồn ở cuối màn hình chính là điều kiện của giấy phép dữ liệu, hãy giữ lại khi phát hành.
+
+Giấy phép mã không bao gồm quyền đối với nhãn hiệu của bên thứ ba. Các hãng bay trong game là hư cấu. Game không liên quan tới Airbus, Microsoft hay hãng hàng không nào và không dùng để huấn luyện bay thật.

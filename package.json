@@ -2,6 +2,7 @@
   "name": "tan-son-nhat-flight-simulator",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Game mô phỏng lái Airbus A320 tại sân bay Tân Sơn Nhất (VVTS), chạy trên trình duyệt",
   "engines": {
