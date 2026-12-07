@@ -1,0 +1,27 @@
+{
+  "name": "tan-son-nhat-flight-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Game mô phỏng lái Airbus A320 tại sân bay Tân Sơn Nhất (VVTS), chạy trên trình duyệt",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test",
+    "data:fetch": "node tools/fetch-data.mjs",
+    "data:build": "node tools/build-data.mjs"
+  },
+  "dependencies": {
+    "@fontsource/b612-mono": "^5.3.1",
+    "@fontsource/be-vietnam-pro": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "jpeg-js": "^0.4.4",
+    "vite": "^8.4.1"
+  }
+}

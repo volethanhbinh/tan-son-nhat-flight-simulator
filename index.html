@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Tân Sơn Nhất Flight Simulator</title>
+  <meta name="description" content="Lái Airbus A320 tại sân bay Tân Sơn Nhất ngay trên trình duyệt. Cất cánh, ngắm Sài Gòn, hạ cánh ILS.">
+  <meta name="theme-color" content="#0d1a2b">
+  <meta property="og:title" content="Tân Sơn Nhất Flight Simulator">
+  <meta property="og:description" content="Lái Airbus A320 tại sân bay Tân Sơn Nhất ngay trên trình duyệt.">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+</head>
+<body data-state="loading">
+  <canvas id="view" tabindex="0" aria-label="Khung hình mô phỏng bay"></canvas>
+
+  <section id="loading" aria-live="polite">
+    <div class="load-inner">
+      <p class="brand">Tân Sơn Nhất</p>
+      <p class="load-text" id="loadText">Đang khởi động…</p>
+      <div class="load-bar"><i id="loadBar"></i></div>
+    </div>
+  </section>
+
+  <main id="menu" hidden>
+    <div class="menu-col">
+      <header>
+        <h1>Tân Sơn Nhất</h1>
+        <p class="sub"><span>Flight Simulator</span><span>Airbus A320</span><span>VVTS / SGN</span></p>
+      </header>
+      <div class="missions" id="missions" role="radiogroup" aria-label="Chọn chuyến bay"></div>
+      <div class="opts">
+        <div class="opt"><span class="lab">Đường băng</span><div class="seg" id="optRunway" role="radiogroup" aria-label="Đường băng"></div></div>
+        <div class="opt"><span class="lab">Thời tiết</span><div class="seg" id="optWeather" role="radiogroup" aria-label="Thời tiết"></div></div>
+        <label class="opt"><span class="lab">Giờ <b id="hourVal">09:00</b></span><input type="range" id="optHour" min="0" max="23.75" step="0.25"></label>
+        <label class="opt"><span class="lab">Gió <b id="windVal">8 kt</b></span><input type="range" id="optWind" min="0" max="35" step="1"></label>
+        <label class="opt"><span class="lab">Hướng gió <b id="wdirVal">240°</b></span><input type="range" id="optWdir" min="0" max="350" step="10"></label>
+        <div class="opt"><span class="lab">Đồ họa</span><div class="seg" id="optQuality" role="radiogroup" aria-label="Chất lượng đồ họa"></div></div>
+      </div>
+      <div class="go">
+        <button class="primary" id="btnStart">Bắt đầu bay</button>
+        <button class="ghost" id="btnKeys">Phím điều khiển</button>
+      </div>
+      <p class="best" id="best"></p>
+      <footer class="credit">Bản đồ © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Ảnh vệ tinh: <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. Hãng bay trong game là hư cấu. Không dùng để huấn luyện bay thật.</footer>
+    </div>
+  </main>
+
+  <div id="hud" hidden>
+    <div class="topbar">
+      <button id="hPause" title="Tạm dừng (Esc)" aria-label="Tạm dừng">Dừng</button>
+      <button id="hCam" title="Đổi góc nhìn (C)">Góc nhìn: <b id="camName">Buồng lái</b></button>
+      <button id="hSound" title="Bật/tắt âm thanh (M)" aria-pressed="true">Âm thanh</button>
+      <button id="hHelp" title="Phím điều khiển (H)">Phím</button>
+    </div>
+    <div id="coach" aria-live="polite"><span id="coachStep"></span><p id="coachText"></p></div>
+    <div id="alerts" aria-live="assertive"></div>
+    <div id="caption" aria-live="polite"></div>
+    <div id="tip" hidden></div>
+
+    <div id="strip">
+      <div class="cell"><span>Tốc độ</span><b id="vSpd">0</b><i>kt</i></div>
+      <div class="cell"><span>Độ cao</span><b id="vAlt">0</b><i>ft</i></div>
+      <div class="cell"><span>Hướng</span><b id="vHdg">000</b><i>°</i></div>
+      <div class="cell"><span>Lên / xuống</span><b id="vVs">0</b><i>ft/ph</i></div>
+      <div class="cell" id="cellRa"><span>Cách đất</span><b id="vRa">0</b><i>ft</i></div>
+      <div class="cell" id="cellIls"><span>ILS <em id="ilsName"></em></span><div class="ils"><u class="loc"><s id="ilsLoc"></s></u><u class="gs"><s id="ilsGs"></s></u></div></div>
+    </div>
+
+    <div id="sys">
+      <div class="thr" title="Cần ga (W / S)"><div class="thr-bar"><i id="thrFill"></i><em id="thrMark"></em></div><span id="thrTxt">IDLE</span></div>
+      <ul>
+        <li><button data-cmd="KeyG">Càng</button><b id="sGear">Xuống</b></li>
+        <li><button data-cmd="KeyV" aria-label="Thu cánh tà một nấc">−</button><button data-cmd="KeyF" aria-label="Thả cánh tà một nấc">Cánh tà +</button><b id="sFlap">0</b></li>
+        <li><button data-cmd="KeyK">Phanh gió</button><b id="sSpoil">Thu</b></li>
+        <li><button data-cmd="KeyN">Phanh tay</button><b id="sPark">Nhả</b></li>
+        <li><button data-cmd="KeyO">Autobrake</button><b id="sAbrk">Tắt</b></li>
+        <li><button data-cmd="KeyL">Đèn pha</button><b id="sLight">Tắt</b></li>
+      </ul>
+    </div>
+
+    <div id="apbox">
+      <div class="aprow">
+        <button id="apAp" data-cmd="KeyZ">AP</button><button id="apAthr" data-cmd="KeyT">A/THR</button><button id="apIls" data-cmd="KeyI">ILS</button>
+      </div>
+      <div class="apsel" data-k="spd"><span>SPD</span><button data-d="-1">−</button><b id="selSpd">180</b><button data-d="1">+</button></div>
+      <div class="apsel" data-k="hdg"><span>HDG</span><button data-d="-1">−</button><b id="selHdg">250</b><button data-d="1">+</button></div>
+      <div class="apsel" data-k="alt"><span>ALT</span><button data-d="-1">−</button><b id="selAlt">3000</b><button data-d="1">+</button></div>
+      <div class="apsel" data-k="vs"><span>V/S</span><button data-d="-1">−</button><b id="selVs">—</b><button data-d="1">+</button></div>
+    </div>
+
+    <div id="touch" hidden>
+      <div class="stick" id="tStick"><i></i></div>
+      <div class="tthr" id="tThr" role="slider" aria-label="Cần ga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span>GA</span></div>
+      <div class="tbtns"><button id="tBrake">Phanh</button><button id="tRev">Reverse</button><button id="tYawL">◀ Lái</button><button id="tYawR">Lái ▶</button><button id="tPush" hidden>Đẩy lùi</button></div>
+    </div>
+  </div>
+
+  <dialog id="dlgPause">
+    <h2>Tạm dừng</h2>
+    <div class="col"><button class="primary" id="pResume">Bay tiếp</button><button id="pRestart">Bay lại từ đầu</button><button id="pKeys">Phím điều khiển</button><button id="pMenu">Về màn hình chính</button></div>
+    <div class="opt"><span class="lab">Đồ họa</span><div class="seg" id="optQuality2" role="radiogroup" aria-label="Chất lượng đồ họa"></div></div>
+  </dialog>
+
+  <dialog id="dlgKeys">
+    <h2>Phím điều khiển</h2>
+    <div class="keys" id="keysBody"></div>
+    <button class="primary" id="kClose">Đã hiểu</button>
+  </dialog>
+
+  <dialog id="dlgResult">
+    <p class="grade" id="rGrade"></p>
+    <h2 id="rTitle"></h2>
+    <p id="rText"></p>
+    <table id="rTable"></table>
+    <div class="col"><button class="primary" id="rAgain">Bay lại</button><button id="rContinue">Bay tiếp</button><button id="rMenu">Về màn hình chính</button></div>
+  </dialog>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

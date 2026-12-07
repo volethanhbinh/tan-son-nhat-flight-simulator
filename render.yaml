@@ -1,0 +1,17 @@
+# Blueprint cho Render: trang tĩnh, miễn phí, không ngủ.
+services:
+  - type: web
+    name: tan-son-nhat-flight-simulator
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /data/*
+        name: Cache-Control
+        value: public, max-age=86400
