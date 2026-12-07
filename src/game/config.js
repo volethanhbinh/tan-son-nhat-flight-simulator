@@ -117,6 +117,15 @@ export const KEYS = [
       ['Esc', 'Tạm dừng'],
     ],
   ],
+  [
+    'Xem lại hạ cánh',
+    [
+      ['Space', 'Phát / dừng hình'],
+      ['← / →', 'Tua lùi / tới 2 giây'],
+      ['1 đến 6', 'Chọn góc máy'],
+      ['Esc', 'Thoát về bảng điểm'],
+    ],
+  ],
 ];
 
 export const CAMERAS = { cockpit: 'Buồng lái', chase: 'Đuổi theo', wing: 'Ghế khách', tower: 'Đài chỉ huy', flyby: 'Bay qua' };

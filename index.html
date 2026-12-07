@@ -112,8 +112,33 @@
     <h2 id="rTitle"></h2>
     <p id="rText"></p>
     <table id="rTable"></table>
-    <div class="col"><button class="primary" id="rAgain">Bay lại</button><button id="rContinue">Bay tiếp</button><button id="rMenu">Về màn hình chính</button></div>
+    <div class="col">
+      <div class="pair" id="rReview"><button id="rReplay">Xem lại hạ cánh</button><button id="rPhoto">Ảnh khoe điểm</button></div>
+      <button class="primary" id="rAgain">Bay lại</button>
+      <div class="pair"><button id="rContinue">Bay tiếp</button><button id="rMenu">Về màn hình chính</button></div>
+    </div>
   </dialog>
+
+  <dialog id="dlgShare">
+    <h2>Ảnh của bạn</h2>
+    <img id="shImg" alt="Ảnh khoe điểm hạ cánh" width="1600" height="900">
+    <div class="pair"><button class="primary" id="shSave">Tải ảnh về</button><button id="shShare">Chia sẻ</button><button id="shClose">Đóng</button></div>
+  </dialog>
+
+  <section id="replay" hidden aria-label="Xem lại hạ cánh">
+    <div class="rp-info"><b id="rpRel"></b><span><i id="rpSpd"></i> kt</span><span><i id="rpRa"></i> ft</span><span><i id="rpVs"></i> ft/phút</span><em id="rpSlow">Quay chậm</em></div>
+    <div class="rp-bar">
+      <div class="rp-line">
+        <button id="rpPlay" class="primary">Dừng hình</button>
+        <div class="rp-track"><input type="range" id="rpSeek" min="0" max="1000" step="1" aria-label="Tua phim"><u id="rpMark" title="Chạm đất"></u></div>
+      </div>
+      <div class="rp-row">
+        <div class="seg" id="rpCam" role="radiogroup" aria-label="Góc máy"></div>
+        <div class="seg" id="rpRate" role="radiogroup" aria-label="Tốc độ phát"></div>
+        <div class="rp-act"><button id="rpShot">Chụp ảnh khoe điểm</button><button id="rpExit">Thoát</button></div>
+      </div>
+    </div>
+  </section>
 
   <script type="module" src="/src/main.js"></script>
 </body>

@@ -1,7 +1,9 @@
 import { QUALITY } from '../gfx/pipeline.js';
 import { RUNWAY_ENDS } from '../world/runways.js';
 import { WEATHER, MISSIONS, KEYS, CAMERAS } from '../game/config.js';
+import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
 import { FPM, clamp } from '../sim/units.js';
+import { landingCard, cardFile } from './share.js';
 
 const $ = (id) => document.getElementById(id);
 /** Tên nút tương ứng trên màn hình cảm ứng. */
@@ -43,6 +45,7 @@ export class UI {
     this.buildMenu();
     this.buildHud();
     this.buildDialogs();
+    this.buildReplay();
     this.buildTouch();
   }
   set(id, v) {
@@ -76,13 +79,15 @@ export class UI {
   state(s) {
     this.el.dataset.state = s;
     $('menu').hidden = s !== 'menu';
-    $('hud').hidden = s === 'menu' || s === 'loading';
+    $('hud').hidden = s === 'menu' || s === 'loading' || s === 'replay';
+    $('replay').hidden = s !== 'replay';
     for (const d of document.querySelectorAll('dialog')) if (d.open) d.close();
     if (s === 'fly') $('touch').hidden = !this.isTouch;
   }
 
   // ---------- Menu ----------
-  seg(id, items, get, pick) {
+  /** Dãy nút chọn một. group: nhóm cập nhật cùng nhau (mặc định là nhóm của menu). */
+  seg(id, items, get, pick, group = (this.segs ||= [])) {
     const box = $(id);
     box.replaceChildren(
       ...items.map(([v, t]) => {
@@ -93,12 +98,13 @@ export class UI {
         b.setAttribute('role', 'radio');
         b.onclick = () => {
           pick(v);
-          this.syncMenu();
+          if (group === this.segs) this.syncMenu();
+          else for (const f of group) f();
         };
         return b;
       }),
     );
-    (this.segs ||= []).push(() => {
+    group.push(() => {
       for (const b of box.children) b.setAttribute('aria-checked', String(b.dataset.v === get()));
     });
   }
@@ -420,6 +426,8 @@ export class UI {
       g.resume();
     });
     $('dlgResult').addEventListener('cancel', (e) => e.preventDefault());
+    $('rReplay').onclick = () => g.replay.open();
+    $('rPhoto').onclick = () => this.share(g.replay.autoPhoto());
     $('rAgain').onclick = () => g.startFlight();
     $('rMenu').onclick = () => g.toMenu();
     $('rContinue').onclick = () => {
@@ -474,7 +482,9 @@ export class UI {
       }),
     );
     $('rContinue').hidden = false;
-    $('dlgResult').showModal();
+    $('rReplay').textContent = 'Xem lại hạ cánh';
+    $('rPhoto').hidden = false;
+    this.openResult();
   }
   crash(reason) {
     const g = $('rGrade');
@@ -484,7 +494,140 @@ export class UI {
     $('rText').textContent = 'Trong mô phỏng thì lúc nào cũng có lần bay sau.';
     $('rTable').replaceChildren();
     $('rContinue').hidden = true;
+    $('rReplay').textContent = this.g.rec.clip()?.crash ? 'Xem lại 20 giây cuối' : 'Xem lại hạ cánh';
+    $('rPhoto').hidden = true;
+    this.openResult();
+  }
+  openResult() {
+    $('rReview').hidden = !this.g.replay.available;
     $('dlgResult').showModal();
+    $('dlgResult').scrollTop = 0;
+  }
+
+  // ---------- Xem lại ----------
+  buildReplay() {
+    const g = this.g,
+      r = () => g.replay,
+      back = () => g.canvas.focus();
+    this.replaySegs = [];
+    this.seg(
+      'rpCam',
+      REPLAY_CAMS,
+      () => r().cam,
+      (v) => {
+        r().setCam(v);
+        back();
+      },
+      this.replaySegs,
+    );
+    this.seg(
+      'rpRate',
+      REPLAY_RATES,
+      () => r().rate,
+      (v) => {
+        r().rate = v;
+        back();
+      },
+      this.replaySegs,
+    );
+    $('rpPlay').onclick = () => {
+      r().setPlaying(!r().playing);
+      this.syncReplay();
+      back();
+    };
+    const sk = $('rpSeek');
+    let resume = false;
+    sk.addEventListener('pointerdown', () => {
+      resume = r().playing;
+      if (resume) r().setPlaying(false);
+    });
+    sk.addEventListener('input', () => {
+      const { t0, t1 } = r().clip;
+      r().seek(t0 + (sk.value / 1000) * (t1 - t0));
+    });
+    sk.addEventListener('change', () => {
+      if (resume) r().setPlaying(true);
+      resume = false;
+      this.syncReplay();
+      back();
+    });
+    $('rpShot').onclick = () => {
+      r().setPlaying(false);
+      this.syncReplay();
+      this.share(g.grab());
+    };
+    $('rpExit').onclick = () => r().close();
+    $('shClose').onclick = () => $('dlgShare').close();
+    $('dlgShare').addEventListener('close', () => {
+      URL.revokeObjectURL(this.shareUrl);
+      $('shImg').removeAttribute('src');
+      if (g.state === 'replay') back();
+    });
+    $('shSave').onclick = () => {
+      const a = document.createElement('a');
+      a.href = this.shareUrl;
+      a.download = this.shareFile.name;
+      a.click();
+    };
+    $('shShare').onclick = () =>
+      navigator.share({ files: [this.shareFile], title: 'Tân Sơn Nhất Flight Simulator' }).catch(() => {});
+  }
+  openReplay(r) {
+    this.state('replay');
+    const { t0, t1, mark, crash } = r.clip;
+    $('rpMark').style.left = `calc(7px + ${(mark - t0) / (t1 - t0)} * (100% - 14px))`; // núm kéo rộng 14px
+    $('rpMark').title = crash ? 'Va chạm' : 'Chạm đất';
+    $('rpShot').hidden = !this.g.result; // chưa có điểm thì không có gì để khoe
+    this.syncReplay();
+  }
+  closeReplay() {
+    this.el.dataset.state = 'result';
+    $('replay').hidden = true;
+    $('hud').hidden = false;
+    this.openResult();
+  }
+  syncReplay() {
+    if (this.g.state !== 'replay') return;
+    for (const f of this.replaySegs) f();
+    const r = this.g.replay,
+      t = r.playing ? 'Dừng hình' : r.t >= r.clip.t1 - 0.05 ? 'Phát lại từ đầu' : 'Phát tiếp';
+    this.set('rpPlay', t);
+  }
+  updateReplay(r) {
+    const { t0, t1, crash } = r.clip,
+      d = this.g.ac.d,
+      rel = r.rel,
+      what = crash ? 'va chạm' : 'chạm đất',
+      sec = Math.abs(rel).toFixed(1).replace('.', ',');
+    if (document.activeElement !== $('rpSeek')) $('rpSeek').value = ((r.t - t0) / (t1 - t0)) * 1000;
+    this.set(
+      'rpRel',
+      Math.abs(rel) < 0.12
+        ? crash
+          ? 'Va chạm'
+          : 'Chạm đất'
+        : rel < 0
+          ? `${sec} giây trước khi ${what}`
+          : `${sec} giây sau khi ${what}`,
+    );
+    this.set('rpSpd', String(Math.round(d.ias)));
+    this.set('rpRa', String(Math.max(0, Math.round(d.raFt))));
+    this.set('rpVs', String(Math.round(d.vs / FPM / 10) * 10 || 0));
+    this.cls('rpSlow', 'on', r.playing && r.speed < 0.9);
+    if (this.wasPlaying !== r.playing) {
+      this.wasPlaying = r.playing;
+      this.syncReplay();
+    }
+  }
+  /** Ghép chữ vào khung hình vừa chụp và mở hộp xem trước. */
+  share(shot) {
+    if (!shot) return;
+    const info = this.g.cardInfo();
+    this.shareFile = cardFile(landingCard(shot, info), `ha-canh-tan-son-nhat-${info.score}.jpg`);
+    this.shareUrl = URL.createObjectURL(this.shareFile);
+    $('shImg').src = this.shareUrl;
+    $('shShare').hidden = !navigator.canShare?.({ files: [this.shareFile] });
+    $('dlgShare').showModal();
   }
 
   // ---------- Cảm ứng ----------

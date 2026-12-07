@@ -15,6 +15,7 @@ export class Input {
     this.keys = new Set();
     this.onCmd = onCmd;
     this.enabled = false;
+    this.allowTab = false;
     this.axis = { pitch: 0, roll: 0, yaw: 0 };
     this.hold = { pitch: 0, roll: 0, yaw: 0 };
     this.touch = { pitch: 0, roll: 0, yaw: 0, active: false, brake: 0, rev: 0 };
@@ -25,6 +26,8 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (!this.enabled || e.target.closest?.('input,select,textarea')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return; // để nút đang chọn tự xử lý
+      if (e.code === 'Tab' && this.allowTab) return;
       if (
         [
           'ArrowUp',

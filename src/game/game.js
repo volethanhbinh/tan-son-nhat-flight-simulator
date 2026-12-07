@@ -14,6 +14,8 @@ import { Input } from '../ui/input.js';
 import { UI } from '../ui/ui.js';
 import { Coach, gradeLanding } from './coach.js';
 import { Traffic } from './traffic.js';
+import { Recorder } from './recorder.js';
+import { Replay } from './replay.js';
 import { WEATHER, MISSIONS, CAMERAS } from './config.js';
 import { CG_FROM_NOSE, AXIS_Y } from '../sim/a320data.js';
 import { DEG, RAD, KT, FT, FPM, NM, clamp, lerp, smoothstep, wrapPi } from '../sim/units.js';
@@ -103,6 +105,8 @@ export class Game {
     if (!MISSIONS.some((m) => m.id === this.opt.mission)) this.opt.mission = 'takeoff';
     this.best = store.get('best', null);
     this.coach = new Coach();
+    this.rec = new Recorder();
+    this.replay = new Replay(this);
     this.view = 'chase';
     this.look = { yaw: 0, pitch: 0, zoom: 1, idle: 0 };
     this.lights = { nav: 1, strobe: 1, beacon: 1, land: 0, taxi: 0 };
@@ -126,7 +130,9 @@ export class Game {
     this.input.onClick = (e) => this.cockpitClick(e);
     this.input.onWheel = (e) => this.cockpitWheel(e);
     addEventListener('visibilitychange', () => {
-      if (document.hidden && this.state === 'fly') this.pause();
+      if (!document.hidden) return;
+      if (this.state === 'fly') this.pause();
+      else if (this.state === 'replay') this.replay.setPlaying(false);
     });
     this.last = performance.now();
   }
@@ -260,6 +266,8 @@ export class Game {
     ap.setRunway(rw);
     ap.sel.hdg = Math.round(rw.hdgDeg);
     this.smoke.clear();
+    this.rec.reset();
+    this.result = null;
     this.push = false;
     this.pushed = 0;
     ac.clock = this.opt.hour;
@@ -387,6 +395,7 @@ export class Game {
   // ---------- Lệnh ----------
   cmd(c) {
     const { ac, ap, audio } = this;
+    if (this.state === 'replay') return this.replay.cmd(c);
     if (this.state !== 'fly') return;
     const air = !ac.onGround;
     if (c === 'Escape' || c === 'KeyP') return this.pause();
@@ -598,12 +607,14 @@ export class Game {
     if (!(dt > 0)) dt = 0.001;
     const raw = dt;
     dt = Math.min(dt, 0.1);
+    this.tuneResolution(raw);
+    const replaying = this.state === 'replay';
+    if (replaying) dt = this.replay.update(dt); // quay chậm hay dừng hình thì cảnh vật cũng theo
     this.time += dt;
     U.uTime.value = this.time;
-    this.tuneResolution(raw);
     if (this.state === 'fly') this.simulate(dt);
     else if (this.state === 'menu') this.traffic.update(dt);
-    if (this.state !== 'pause' && this.state !== 'result') {
+    if (!replaying && this.state !== 'pause' && this.state !== 'result') {
       const w = this.wind.vec;
       U.uCloudOff.value.x -= w.x * dt * 1.3;
       U.uCloudOff.value.y -= w.z * dt * 1.3;
@@ -648,6 +659,8 @@ export class Game {
       this.pQuat.copy(ac.quat);
       if (this.push) this.pushStep(i);
       ac.step(DT);
+      this.rec.tick(ac, ap, this.wind, this.traffic.t + n * DT);
+      for (const e of ac.events) e.at ??= this.rec.t;
       this.acc -= DT;
     }
     if (n >= 16) this.acc = 0;
@@ -727,30 +740,8 @@ export class Game {
     }
     for (const e of ac.events.splice(0)) {
       if (e.t === 'contact') {
-        const k = clamp(e.v / 3, 0, 1);
-        if (e.id === 'nose') audio.thump(0.4 + k);
-        else if (e.gs > 20) audio.touchdown(k);
-        if (e.gs > 25) {
-          const g = ac.gear.find((q) => q.id === e.id);
-          for (let i = 0; i < (e.id === 'nose' ? 5 : 16); i++) {
-            _v.copy(g.p).applyQuaternion(ac.quat).add(ac.pos);
-            this.smoke.emit(
-              _v.x + (Math.random() - 0.5),
-              0.3,
-              _v.z + (Math.random() - 0.5),
-              ac.vel.x * (0.15 + Math.random() * 0.35),
-              0.6 + Math.random(),
-              ac.vel.z * (0.15 + Math.random() * 0.35),
-              {
-                life: 1.4 + Math.random() * 1.4,
-                size: 0.9,
-                alpha: this.env.wet ? 0.35 : 0.5,
-                color: this.env.wet ? [0.8, 0.85, 0.9] : [0.62, 0.64, 0.68],
-              },
-            );
-          }
-        }
-        this.jolt = Math.min(1, 0.25 + k);
+        this.rec.event('contact', { id: e.id, v: e.v, gs: e.gs }, e.at);
+        this.contactFx(e);
       }
       if (e.t === 'liftoff') {
         this.flown = true;
@@ -759,6 +750,7 @@ export class Game {
       if (e.t === 'touchdown' && this.flown !== null && (e.air > 8 || this.td)) {
         const rw = onRunway(ac.pos.x, ac.pos.z, 2);
         if (!this.td) {
+          this.rec.touchdownAt = e.at;
           let end = ap.runway;
           if (rw) {
             const c = [...rw.names]
@@ -796,6 +788,10 @@ export class Game {
         audio.warn();
       }
       if (e.t === 'crash') {
+        if (!this.rec.frozen) {
+          this.rec.event('crash', {}, e.at);
+          this.rec.crashAt = e.at;
+        }
         audio.explosion();
         this.boom();
         if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -812,12 +808,48 @@ export class Game {
         this.best = g.score;
         store.set('best', g.score);
       }
-      this.showResult(() => ui.result({ ...g, record: rec, rw: this.td.rw }));
+      this.result = { ...g, record: rec, rw: this.td.rw, auto: this.td.auto };
+      this.showResult(() => ui.result(this.result));
     }
-    if (ac.onGround && d.gs > 40 && this.resultShown) {
-      this.resultShown = false;
-      this.td = null;
-      ac.landed = false;
+    // chạm rồi bay tiếp: tính lần hạ cánh sau như mới
+    if (this.td && !ac.onGround && ac.airTime > 8) this.forgetLanding();
+    if (ac.onGround && d.gs > 40 && this.resultShown) this.forgetLanding();
+  }
+  forgetLanding() {
+    this.resultShown = false;
+    this.td = null;
+    this.ac.landed = false;
+    this.rec.reset();
+    this.result = null;
+  }
+
+  /** Khói lốp, tiếng và rung khi một càng chạm đất. */
+  contactFx(e, silent = false) {
+    const { ac, audio } = this,
+      k = clamp(e.v / 3, 0, 1);
+    if (!silent) {
+      if (e.id === 'nose') audio.thump(0.4 + k);
+      else if (e.gs > 20) audio.touchdown(k);
+    }
+    this.jolt = Math.min(1, 0.25 + k);
+    if (e.gs <= 25) return;
+    const g = ac.gear.find((q) => q.id === e.id);
+    for (let i = 0; i < (e.id === 'nose' ? 5 : 16); i++) {
+      _v.copy(g.p).applyQuaternion(ac.quat).add(ac.pos);
+      this.smoke.emit(
+        _v.x + (Math.random() - 0.5),
+        0.3,
+        _v.z + (Math.random() - 0.5),
+        ac.vel.x * (0.15 + Math.random() * 0.35),
+        0.6 + Math.random(),
+        ac.vel.z * (0.15 + Math.random() * 0.35),
+        {
+          life: 1.4 + Math.random() * 1.4,
+          size: 0.9,
+          alpha: this.env.wet ? 0.35 : 0.5,
+          color: this.env.wet ? [0.8, 0.85, 0.9] : [0.62, 0.64, 0.68],
+        },
+      );
     }
   }
   showResult(fn) {
@@ -847,23 +879,22 @@ export class Game {
       for (const h of [2500, 1000, 500, 400, 300, 200, 100, 50, 40, 30, 20, 10])
         if (ra < h && ra > h - Math.max(6, -d.vs * 1.4) && !called.has(h)) {
           called.add(h);
-          audio.say(
-            {
-              2500: 'Twenty five hundred',
-              1000: 'One thousand',
-              500: 'Five hundred',
-              400: 'Four hundred',
-              300: 'Three hundred',
-              200: 'Minimum',
-              100: 'One hundred',
-              50: 'Fifty',
-              40: 'Forty',
-              30: 'Thirty',
-              20: 'Twenty',
-              10: 'Ten',
-            }[h],
-            { urgent: h <= 50 },
-          );
+          const text = {
+            2500: 'Twenty five hundred',
+            1000: 'One thousand',
+            500: 'Five hundred',
+            400: 'Four hundred',
+            300: 'Three hundred',
+            200: 'Minimum',
+            100: 'One hundred',
+            50: 'Fifty',
+            40: 'Forty',
+            30: 'Thirty',
+            20: 'Twenty',
+            10: 'Ten',
+          }[h];
+          this.rec.event('say', { text });
+          audio.say(text, { urgent: h <= 50 });
         }
       if (ra < 22 && ac.lever > 0.12 && !called.has('ret') && !ap.athr) {
         called.add('ret');
@@ -956,10 +987,11 @@ export class Game {
     const { ac, smoke } = this,
       d = ac.d;
     if (ac.crashed) {
+      const y = Math.max(0, ac.pos.y - 4);
       if (Math.random() < dt * 26)
         smoke.emit(
           ac.pos.x + (Math.random() - 0.5) * 16,
-          1.5,
+          y + 1.5,
           ac.pos.z + (Math.random() - 0.5) * 16,
           0,
           5 + Math.random() * 5,
@@ -967,7 +999,7 @@ export class Game {
           { life: 6, size: 5, alpha: 0.7, color: [0.05, 0.05, 0.05] },
         );
       if (Math.random() < dt * 22)
-        smoke.emit(ac.pos.x + (Math.random() - 0.5) * 12, 1, ac.pos.z + (Math.random() - 0.5) * 12, 0, 4, 0, {
+        smoke.emit(ac.pos.x + (Math.random() - 0.5) * 12, y + 1, ac.pos.z + (Math.random() - 0.5) * 12, 0, 4, 0, {
           life: 0.9,
           size: 2.6,
           alpha: 0.85,
@@ -1015,13 +1047,14 @@ export class Game {
       });
   }
   boom() {
-    const p = this.ac.pos;
+    const p = this.ac.pos,
+      y = Math.max(0, p.y - 4);
     for (let i = 0; i < 70; i++) {
       const a = Math.random() * 6.28,
         v = Math.random() * 22;
       this.smoke.emit(
         p.x,
-        2,
+        y + 2,
         p.z,
         Math.cos(a) * v + this.ac.vel.x * 0.25,
         4 + Math.random() * 18,
@@ -1029,7 +1062,7 @@ export class Game {
         { life: 1 + Math.random() * 2, size: 4, alpha: 0.9, color: [1, 0.5, 0.14], glow: 1 },
       );
       if (i % 2)
-        this.smoke.emit(p.x, 3, p.z, Math.cos(a) * v * 0.8, 6 + Math.random() * 12, Math.sin(a) * v * 0.8, {
+        this.smoke.emit(p.x, y + 3, p.z, Math.cos(a) * v * 0.8, 6 + Math.random() * 12, Math.sin(a) * v * 0.8, {
           life: 5 + Math.random() * 4,
           size: 6,
           alpha: 0.75,
@@ -1059,7 +1092,7 @@ export class Game {
       d = ac.d;
     let inside = false;
     const fovScale = look.zoom;
-    if (this.state === 'fly') {
+    if (this.state === 'fly' || this.state === 'replay') {
       const k = this.view === 'cockpit' || this.view === 'wing' ? 0.0032 * fovScale : 0.0055;
       look.yaw += L.dx * k;
       look.pitch += L.dy * k;
@@ -1071,7 +1104,7 @@ export class Game {
     this.jolt = Math.max(0, (this.jolt || 0) - dt * 2.2);
     const gr = ac.onGround && d.gs > 2 ? clamp(d.gs / 70, 0, 1) * 0.0035 + clamp(ac.roughness / 40, 0, 1) * 0.03 : 0,
       tb = this.wind.turb * 0.002 * clamp(d.ias / 200, 0, 1),
-      sh = this.state === 'fly' ? gr + tb + this.jolt * 0.035 : 0,
+      sh = this.state === 'fly' || this.state === 'replay' ? gr + tb + this.jolt * 0.035 : 0,
       t = this.time;
     const shx = sh * (Math.sin(t * 37.1) + Math.sin(t * 23.7)) * 0.5,
       shy = sh * (Math.sin(t * 41.3 + 1) + Math.sin(t * 29.9)) * 0.6;
@@ -1087,6 +1120,8 @@ export class Game {
       cam.position.copy(_v);
       cam.lookAt(this.vPos.x, this.vPos.y + 1.6, this.vPos.z);
       cam.rotateY(off);
+    } else if (this.view === 'hero' || this.view === 'ground') {
+      this.replay.place(cam);
     } else if (this.view === 'cockpit' && !ac.crashed) {
       inside = true;
       look.pitch = clamp(look.pitch, -1.2, 1.15);
@@ -1168,10 +1203,45 @@ export class Game {
     }
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    this.camVel.copy(cam.position).sub(this.pCam).divideScalar(Math.max(dt, 0.001));
-    if (this.camVel.length() > 600) this.camVel.set(0, 0, 0);
+    if (dt > 0) {
+      this.camVel.copy(cam.position).sub(this.pCam).divideScalar(Math.max(dt, 0.001));
+      if (this.camVel.length() > 600) this.camVel.set(0, 0, 0);
+    }
     this.pCam.copy(cam.position);
     return inside;
+  }
+
+  /** Nội dung chữ cho ảnh khoe điểm. */
+  cardInfo() {
+    const { opt, result: r } = this,
+      h = Math.floor(opt.hour),
+      clock = `${String(h).padStart(2, '0')}:${String(Math.round((opt.hour - h) * 60)).padStart(2, '0')}`,
+      local = /^(localhost|127\.|\[?::1)/.test(location.hostname),
+      meta = [clock, WEATHER[opt.weather].label, `Gió ${opt.wind} kt`],
+      host = local ? '' : `Chơi tại ${location.host}`;
+    return {
+      score: r.score,
+      title: r.title,
+      by: r.auto ? 'autopilot hạ cánh' : 'tự tay hạ cánh',
+      stats: r.items.slice(0, 3).map((i, k) => [i.val, ['Tốc độ chạm đất', 'Lệch tim đường băng', 'Sau ngưỡng đường băng'][k]]),
+      meta: [`Đường băng ${r.rw}`, ...meta].join(' · '),
+      host,
+    };
+  }
+
+  /** Chụp khung hình hiện tại ở cỡ cố định, không phụ thuộc cửa sổ. */
+  grab(w = 1600, h = 900) {
+    this.shotSize = { w, h };
+    this.cut = true;
+    for (let i = 0; i < 12; i++) this.render(0); // đủ khung để mây hội tụ
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').drawImage(this.canvas, 0, 0, w, h);
+    this.shotSize = null;
+    this.cut = true;
+    this.render(0);
+    return c;
   }
 
   /** Tự hạ độ phân giải khi máy yếu; hoàn lại nếu hạ mà không nhanh hơn (trình duyệt chỉ bị giới hạn khung hình). */
@@ -1199,9 +1269,8 @@ export class Game {
   render(dt) {
     const { cam, atmo, pipe, renderer, ac, model, ckpt, world } = this,
       q = pipe.q,
-      W = innerWidth,
-      H = innerHeight,
-      px = Math.min(devicePixelRatio || 1, q.dpr) * this.dyn,
+      { w: W, h: H } = this.shotSize || { w: innerWidth, h: innerHeight },
+      px = this.shotSize ? 1 : Math.min(devicePixelRatio || 1, q.dpr) * this.dyn,
       w = Math.round(W * px),
       h = Math.round(H * px);
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -1221,6 +1290,7 @@ export class Game {
     const hp = h / (2 * Math.tan((cam.fov * DEG) / 2));
     model.root.visible = !inside && !(ac.crashed && this.state !== 'menu');
     model.update(ac, dt, this.time, this.lights, hp, U.uNight.value);
+    model.mats.uFill.value = U.uNight.value * (this.state === 'replay' ? 0.14 : 0.06);
     for (const o of [model.root, model.rig]) {
       o.position.copy(this.vPos);
       o.quaternion.copy(this.vQuat);
@@ -1253,7 +1323,7 @@ export class Game {
       cut: this.cut,
     });
     this.cut = false;
-    if (this.state === 'fly') {
+    if (this.state === 'fly' || (this.state === 'replay' && this.replay.playing)) {
       const s = ac.surf,
         c = ac.confTarget(ac.flapLever, ac.d.ias),
         dist = cam.position.distanceTo(this.vPos),
@@ -1270,7 +1340,7 @@ export class Game {
         slatMoving: Math.abs(s.slat - c.slat) > 0.3 || Math.abs(s.flap - c.flap) > 0.3,
         gearMoving: ac.gearPos > 0.01 && ac.gearPos < 0.99,
         crashed: ac.crashed,
-        dopp: clamp(340 / (340 - rv), 0.6, 1.7),
+        dopp: clamp(340 / (340 - rv), 0.6, 1.7) * (this.state === 'replay' ? 0.45 + 0.55 * this.replay.speed : 1),
       });
     }
   }

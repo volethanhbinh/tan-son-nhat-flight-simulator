@@ -488,15 +488,24 @@ const FLEX = {
   vBegin: 'transformed.y += uFlex*pow(clamp((aSpan-2.)/15.5,0.,1.2),2.);',
 };
 
+/** Ánh sáng rọi nhẹ lên thân về đêm (như đèn logo), sáng hơn ở mặt quay về phía người xem. */
+const FILL = {
+  key: 'fill',
+  fPars: 'uniform float uFill;',
+  fEmissive: 'totalEmissiveRadiance += diffuseColor.rgb*uFill*(.35+.65*abs(dot(normal,normalize(vViewPosition))));',
+};
+
 export function makeMaterials(liv, hi = true) {
   const L = LIVERIES[liv],
     tex = fuselageTexture(L, fusProfile, hi ? 4096 : 2048),
     wt = wingTexture(),
     uFlex = { value: 0 };
-  const std = (o, p) => patch(new THREE.MeshStandardMaterial(o), p),
+  const uFill = { value: 0 },
+    std = (o, p = {}) => patch(new THREE.MeshStandardMaterial(o), hi ? { ...FILL, ...p, uniforms: { uFill, ...p.uniforms } } : p),
     flex = hi ? { key: 'wing', ...FLEX, uniforms: { uFlex } } : undefined; // máy bay đỗ không cần uốn cánh
   return {
     uFlex,
+    uFill,
     body: std({ map: tex.map, roughnessMap: tex.rough, roughness: 1, metalness: 0, envMapIntensity: 1 }, { key: 'body' }),
     fin: std({ map: finTexture(L), roughness: 0.28 }),
     belly: std({ map: bellyTexture(L), roughness: 0.3 }),

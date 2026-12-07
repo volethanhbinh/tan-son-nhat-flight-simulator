@@ -128,6 +128,24 @@ dialog .col { display: grid; gap: 8px; margin-bottom: 16px; } dialog .col button
 #rTitle { margin: 8px 0 4px; } #rText { margin: 0 0 14px; color: #cdd7e2; }
 #rTable { width: 100%; border-collapse: collapse; margin-bottom: 18px; } #rTable td { padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.09); } #rTable td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; } #rTable .good { color: var(--go); } #rTable .mid { color: #ffb02e; } #rTable .bad { color: #ff5a47; }
 
+.pair { display: flex; gap: 8px; } .pair button { flex: 1; }
+#dlgShare { width: min(820px, calc(100vw - 28px)); } #dlgShare img { display: block; width: min(100%, calc((100vh - 190px) * 16 / 9)); height: auto; aspect-ratio: 16 / 9; margin: 0 auto 16px; background: #0a1524; } #dlgShare button { padding: 13px; font-size: 14px; }
+
+/* ---- Xem lại ---- */
+#replay { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+#replay button, #replay input { pointer-events: auto; }
+.rp-info { position: absolute; top: 14px; left: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.6); }
+.rp-info b { font-size: 18px; font-weight: 700; min-width: 230px; font-variant-numeric: tabular-nums; }
+.rp-info i { font: 700 16px var(--num); } .rp-info em { font-style: normal; font-weight: 600; color: var(--sun); opacity: 0; } .rp-info em.on { opacity: 1; }
+.rp-bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 46px 16px calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 10px; background: linear-gradient(0deg, rgba(8, 17, 29, 0.88) 45%, rgba(8, 17, 29, 0)); }
+.rp-line, .rp-row { display: flex; align-items: center; gap: 12px; }
+.rp-line .primary { min-width: 132px; }
+.rp-track { position: relative; flex: 1; } .rp-track input { display: block; }
+.rp-track u { position: absolute; top: 1px; width: 3px; height: 18px; margin-left: -1.5px; background: var(--sun); pointer-events: none; }
+.rp-row { flex-wrap: wrap; } .rp-row .seg { background: rgba(11, 22, 37, 0.6); } .rp-row .seg button { padding: 9px 12px; } .rp-act { display: flex; gap: 8px; margin-left: auto; }
+body[data-touch] .rp-info b { font-size: 14px; min-width: 180px; } body[data-touch] .rp-info { font-size: 12px; gap: 2px 12px; } body[data-touch] .rp-bar { padding-top: 28px; gap: 7px; } body[data-touch] .rp-row { gap: 6px; } body[data-touch] .rp-row .seg button { padding: 9px 8px; font-size: 11.5px; } body[data-touch] .rp-act { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 8px; } body[data-touch] .rp-act button { padding: 10px 12px; font-size: 12px; background: var(--panel); } body[data-touch] .rp-info { right: 260px; }
+@media (orientation: portrait) { body[data-touch] .rp-info { top: 58px; right: 8px; } body[data-touch] .rp-row .seg { width: 100%; } }
+
 /* ---- Cảm ứng ---- */
 .stick { position: absolute; left: 18px; bottom: 18px; width: 132px; height: 132px; border-radius: 50%; background: rgba(11, 22, 37, 0.45); border: 2px solid var(--line); touch-action: none; }
 .stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgba(243, 245, 247, 0.75); }

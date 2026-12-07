@@ -10,6 +10,7 @@ Một sân bay, một máy bay.
 - **Autopilot**: giữ tốc độ, hướng, độ cao, V/S, bắt ILS và tự hạ cánh.
 - **Buồng lái 3D**: PFD, ND, ECAM, FCU hoạt động, bấm và lăn chuột trực tiếp lên núm.
 - **Năm bài bay**: cất cánh, hạ cánh, từ bến đỗ, ngắm Sài Gòn, thử thách đêm mưa. Có huấn luyện viên nhắc từng bước và chấm điểm hạ cánh.
+- **Xem lại hạ cánh**: phát lại từ 20 giây trước đến 14 giây sau khi chạm đất với nhiều góc máy, quay chậm, tua, và ảnh khoe điểm để tải về hoặc chia sẻ.
 - Giờ trong ngày, bốn kiểu thời tiết, mây thể tích, gió tùy chỉnh. Chơi được bằng bàn phím, chuột, tay cầm, cảm ứng.
 
 ## Chạy trên máy
