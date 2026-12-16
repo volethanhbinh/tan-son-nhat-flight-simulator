@@ -495,26 +495,39 @@ const FILL = {
   fEmissive: 'totalEmissiveRadiance += diffuseColor.rgb*uFill*(.35+.65*abs(dot(normal,normalize(vViewPosition))));',
 };
 
-export function makeMaterials(liv, hi = true) {
-  const L = LIVERIES[liv],
+const LIVERY_KEYS = ['body', 'fin', 'belly', 'bellyDoor', 'tip', 'engine', 'engineD'];
+
+function buildLiveryMaterials(liv, hi, uFlex, uFill) {
+  const L = LIVERIES[liv] || LIVERIES.hcmut,
     tex = fuselageTexture(L, fusProfile, hi ? 4096 : 2048),
-    wt = wingTexture(),
-    uFlex = { value: 0 };
-  const uFill = { value: 0 },
+    std = (o, p = {}) => patch(new THREE.MeshStandardMaterial(o), hi ? { ...FILL, ...p, uniforms: { uFill, ...p.uniforms } } : p),
+    flex = hi ? { key: 'wing', ...FLEX, uniforms: { uFlex } } : undefined;
+  return {
+    body: std({ map: tex.map, roughnessMap: tex.rough, roughness: 1, metalness: 0, envMapIntensity: 1 }, { key: 'body' }),
+    fin:
+      L.style === 'hcmut'
+        ? [std({ map: finTexture(L, -1), roughness: 0.28 }), std({ map: finTexture(L, 1), roughness: 0.28 })]
+        : std({ map: finTexture(L), roughness: 0.28 }),
+    belly: std({ map: bellyTexture(L), roughness: 0.3 }),
+    bellyDoor: std({ color: L.belly, roughness: 0.32 }),
+    tip: std({ map: sharkletTexture(L), roughness: 0.3, metalness: 0.1 }, flex),
+    engine: std({ map: cowlTexture(L), roughness: 0.24 }),
+    engineD: std({ color: L.engine, roughness: 0.26, side: THREE.DoubleSide }),
+  };
+}
+
+export function makeMaterials(liv, hi = true) {
+  const wt = wingTexture(),
+    uFlex = { value: 0 },
+    uFill = { value: 0 },
     std = (o, p = {}) => patch(new THREE.MeshStandardMaterial(o), hi ? { ...FILL, ...p, uniforms: { uFill, ...p.uniforms } } : p),
     flex = hi ? { key: 'wing', ...FLEX, uniforms: { uFlex } } : undefined; // máy bay đỗ không cần uốn cánh
   return {
     uFlex,
     uFill,
-    body: std({ map: tex.map, roughnessMap: tex.rough, roughness: 1, metalness: 0, envMapIntensity: 1 }, { key: 'body' }),
-    fin: std({ map: finTexture(L), roughness: 0.28 }),
-    belly: std({ map: bellyTexture(L), roughness: 0.3 }),
-    bellyDoor: std({ color: L.belly, roughness: 0.32 }),
+    ...buildLiveryMaterials(liv, hi, uFlex, uFill),
     wing: std({ map: wt, roughness: 0.36, metalness: 0.25 }, flex),
-    tip: std({ map: sharkletTexture(L), roughness: 0.3, metalness: 0.1 }, flex),
     tail: std({ color: 0xd9dde0, roughness: 0.32 }),
-    engine: std({ map: cowlTexture(L), roughness: 0.24 }),
-    engineD: std({ color: L.engine, roughness: 0.26, side: THREE.DoubleSide }),
     chrome: std({ color: 0xdfe4e8, roughness: 0.16, metalness: 1 }),
     titan: std({ color: 0x8d8479, roughness: 0.42, metalness: 0.85 }),
     dark: std({ color: 0x23272b, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide }),
@@ -595,26 +608,52 @@ function setUv(g, f) {
     u = g.attributes.uv;
   for (let i = 0; i < p.count; i++) u.setXY(i, ...f(p.getX(i), p.getY(i), p.getZ(i), u.getX(i), u.getY(i)));
 }
+/** Tách tam giác mạn trái (nhóm 0) và mạn phải (nhóm 1) trên đuôi đứng để chữ/logo hai mặt đọc xuôi. */
+function splitFinSides(g) {
+  const idx = g.index.array,
+    p = g.attributes.position,
+    left = [],
+    right = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i],
+      b = idx[i + 1],
+      c = idx[i + 2];
+    (p.getX(a) + p.getX(b) + p.getX(c) >= 0 ? right : left).push(a, b, c);
+  }
+  const out = new idx.constructor(left.length + right.length);
+  out.set(left, 0);
+  out.set(right, left.length);
+  g.setIndex(new THREE.BufferAttribute(out, 1));
+  g.clearGroups();
+  g.addGroup(0, left.length, 0);
+  g.addGroup(left.length, right.length, 1);
+}
+
 /** Đuôi đứng: chiếu ngang theo khung FIN_VIEW nên hình sơn không bị méo. */
-const finUv = (g) =>
+const finUv = (g) => {
   setUv(g, (x, y, z) => [
     clamp((z + CG_FROM_NOSE - FIN_VIEW.s0) / (FIN_VIEW.s1 - FIN_VIEW.s0), 0, 1),
     clamp((y - AXIS_Y - FIN_VIEW.y0) / (FIN_VIEW.y1 - FIN_VIEW.y0), 0, 1),
   ]);
+  splitFinSides(g);
+};
 
 const HT = [31.75, 4.15, 0.55, 0.92 + AXIS_Y, 35.15, 1.32, 6.22, 1.5 + AXIS_Y]; // đuôi ngang: le0,c0,x0,y0, le1,c1,x1,y1
 
 /** Máy bay chính với toàn bộ cơ cấu chuyển động. */
 export class A320Model {
-  constructor(liv = 'main') {
+  constructor(liv = 'hcmut') {
     const root = (this.root = new THREE.Group()),
       M = (this.mats = makeMaterials(liv, true));
+    this.livery = LIVERIES[liv] ? liv : 'hcmut';
+    this.liveryMeshes = Object.fromEntries(LIVERY_KEYS.map((k) => [k, []]));
     this.anim = {};
     const add = (g, m, parent = root, cast = true) => {
       const o = new THREE.Mesh(g, m);
       o.castShadow = cast;
       o.receiveShadow = true;
       parent.add(o);
+      for (const k of LIVERY_KEYS) if (M[k] === m) this.liveryMeshes[k].push(o);
       return o;
     };
     this.fus = new THREE.Group();
@@ -889,6 +928,24 @@ export class A320Model {
     }
     this.gear = this.buildGear(add, M);
     this.details(add, M);
+  }
+
+  /** Đổi màu sơn (livery) trực tiếp trên mô hình 3D hiện có và giải phóng texture cũ. */
+  setLivery(liv) {
+    if (!LIVERIES[liv] || liv === this.livery) return;
+    const oldMats = this.mats;
+    const next = buildLiveryMaterials(liv, true, oldMats.uFlex, oldMats.uFill);
+    for (const k of LIVERY_KEYS) {
+      const prev = oldMats[k];
+      oldMats[k] = next[k];
+      for (const o of this.liveryMeshes[k]) o.material = next[k];
+      for (const m of Array.isArray(prev) ? prev : [prev]) {
+        m.map?.dispose();
+        m.roughnessMap?.dispose();
+        m.dispose();
+      }
+    }
+    this.livery = liv;
   }
 
   buildGear(add, M) {
@@ -1210,18 +1267,19 @@ export function parkedParts(liv) {
   const M = makeMaterials(liv, false),
     P = staticParts(false),
     L = [];
-  const push = (list, mat) => {
-    if (list.length)
-      L.push({
-        geo: mergeGeometries(
-          list.map((g) => {
-            const q = g.clone();
-            for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k);
-            return q.index ? q : mergeVertices(q);
-          }),
-        ),
-        mat,
-      });
+  const push = (list, mat, post = null) => {
+    if (list.length) {
+      const geo = mergeGeometries(
+        list.map((g) => {
+          const q = g.clone();
+          q.clearGroups();
+          for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k);
+          return q.index ? q : mergeVertices(q);
+        }),
+      );
+      if (post) post(geo);
+      L.push({ geo, mat });
+    }
   };
   push(P.body, M.body);
   const r = [];
@@ -1234,7 +1292,7 @@ export function parkedParts(liv) {
   }
   const rg = loft(r, { cap1: true });
   finUv(rg);
-  push([...P.fin, rg], M.fin);
+  push([...P.fin, rg], M.fin, splitFinSides);
   const wing = (() => {
     const xs = [1.2, 3.5, 6.4, 10, 14, 16.5];
     return [

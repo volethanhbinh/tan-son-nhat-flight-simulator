@@ -1,4 +1,5 @@
 import { QUALITY } from '../gfx/pipeline.js';
+import { LIVERIES } from '../aircraft/livery.js';
 import { RUNWAY_ENDS } from '../world/runways.js';
 import { WEATHER, MISSIONS, KEYS, CAMERAS } from '../game/config.js';
 import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
@@ -133,6 +134,12 @@ export class UI {
         b.ondblclick = () => g.startFlight();
         return b;
       }),
+    );
+    this.seg(
+      'optLivery',
+      Object.entries(LIVERIES).map(([k, l]) => [k, l.label || l.name]),
+      () => o.livery,
+      (v) => g.setLivery(v),
     );
     this.seg(
       'optRunway',

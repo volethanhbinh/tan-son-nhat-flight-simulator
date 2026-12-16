@@ -24,16 +24,6 @@ npm run dev
 
 Mở địa chỉ hiện ra trong cửa sổ lệnh. `npm test` chạy bộ kiểm tra mô hình bay, `npm run build` tạo bản phát hành trong `dist/`.
 
-## Đưa lên Render
-
-1. Đẩy thư mục này lên một kho GitHub (hoặc GitLab, Bitbucket).
-2. Vào Render, chọn **New > Blueprint**, chọn kho vừa tạo. Render đọc `render.yaml` và tự cấu hình.
-3. Bấm **Apply**. Build xong sẽ có địa chỉ dạng `https://….onrender.com` để gửi cho người khác chơi.
-
-Nếu muốn tự tay cấu hình: **New > Static Site**, Build Command là `npm ci && npm run build`, Publish Directory là `dist`.
-
-Mỗi người chơi tải khoảng 14 MB ở lần đầu, nên để ý băng thông của gói Render nếu có nhiều người vào.
-
 ## Điều khiển chính
 
 | Phím | Chức năng |

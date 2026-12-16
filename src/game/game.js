@@ -5,6 +5,7 @@ import { Smoke, Rain } from '../gfx/effects.js';
 import { World } from '../world/world.js';
 import { runwayEnd, onRunway } from '../world/runways.js';
 import { A320Model, parkedAircraft } from '../aircraft/a320.js';
+import { LIVERIES } from '../aircraft/livery.js';
 import { Cockpit, EYE } from '../aircraft/cockpit.js';
 import { Aircraft } from '../sim/aircraft.js';
 import { Autopilot } from '../sim/autopilot.js';
@@ -91,6 +92,7 @@ export class Game {
     this.scene.add(this.smoke.pts, this.rain.lines);
     this.opt = {
       mission: 'takeoff',
+      livery: 'hcmut',
       runway: '25L',
       weather: 'scattered',
       hour: 9,
@@ -99,6 +101,7 @@ export class Game {
       quality: this.guessQuality(),
       ...store.get('opt', {}),
     };
+    if (!LIVERIES[this.opt.livery]) this.opt.livery = 'hcmut';
     if (!QUALITY[this.opt.quality]) this.opt.quality = 'medium';
     if (!WEATHER[this.opt.weather]) this.opt.weather = 'scattered';
     if (!runwayEnd(this.opt.runway)) this.opt.runway = '25L';
@@ -157,7 +160,7 @@ export class Game {
         '600 40px "Be Vietnam Pro"',
         '700 40px "Be Vietnam Pro"',
         '800 40px "Be Vietnam Pro"',
-      ].map((f) => document.fonts?.load(f, 'Phương Nam Air ĐỒNG BẰNG').catch(() => {})),
+      ].map((f) => document.fonts?.load(f, 'HCMUT BK TP.HCM VN-HCMUT23 Phương Nam Air ĐỒNG BẰNG').catch(() => {})),
     ]);
     this.scene.add(this.world.group);
     this.ui.loading(0.92, 'Đang lắp ráp chiếc A320…');
@@ -168,7 +171,7 @@ export class Game {
     this.ap.fd = true;
     this.ap.showIls = true;
     this.ac.ap = this.ap;
-    this.model = new A320Model('main');
+    this.model = new A320Model(this.opt.livery);
     this.scene.add(this.model.root, this.model.rig);
     this.ckpt = new Cockpit();
     const gates = this.world.airport.stands.filter((s) => s.kind === 'gate'),
@@ -213,6 +216,12 @@ export class Game {
     sun2.visible = q.wide;
     sun2.shadow.autoUpdate = false;
     sun2.shadow.needsUpdate = true;
+    this.save();
+  }
+  setLivery(id) {
+    if (!LIVERIES[id]) return;
+    this.opt.livery = id;
+    this.model?.setLivery(id);
     this.save();
   }
   save() {
