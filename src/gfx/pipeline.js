@@ -131,8 +131,18 @@ void main(){
 }`;
 
 const DOWN_FRAG = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uFirst;
-vec3 S(vec2 o){ vec3 c=texture2D(tSrc,vUv+o*uTexel).rgb; if(uFirst>.5){ c/=1.+max(c.r,max(c.g,c.b))*.02; } return c; }
+varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uFirst; uniform float uBloomThresh;
+vec3 S(vec2 o){
+  vec3 c=texture2D(tSrc,vUv+o*uTexel).rgb;
+  if(uFirst>.5){
+    if(uBloomThresh>0.){
+      float l=max(c.r,max(c.g,c.b));
+      c*=smoothstep(uBloomThresh,uBloomThresh*2.1,l);
+    }
+    c/=1.+max(c.r,max(c.g,c.b))*.02;
+  }
+  return c;
+}
 void main(){
   vec3 c=S(vec2(0.))*.125+(S(vec2(-2.,2.))+S(vec2(2.,2.))+S(vec2(-2.,-2.))+S(vec2(2.,-2.)))*.03125
   +(S(vec2(0.,2.))+S(vec2(-2.,0.))+S(vec2(2.,0.))+S(vec2(0.,-2.)))*.0625+(S(vec2(-1.,1.))+S(vec2(1.,1.))+S(vec2(-1.,-1.))+S(vec2(1.,-1.)))*.125;
@@ -148,7 +158,7 @@ void main(){
 }`;
 
 const FINAL_FRAG = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tSrc; uniform sampler2D tBloom; uniform float uExp; uniform float uBloom; uniform vec2 uTexel; uniform float uT; uniform float uFade;
+varying vec2 vUv; uniform sampler2D tSrc; uniform sampler2D tBloom; uniform float uExp; uniform float uBloom; uniform float uBloomAdd; uniform float uSharp; uniform vec2 uTexel; uniform float uT; uniform float uFade;
 vec3 aces(vec3 x){
   const mat3 A=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
   const mat3 B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
@@ -158,16 +168,31 @@ float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 void main(){
   vec2 uv=vUv;
   vec3 c=texture2D(tSrc,uv).rgb;
-  // làm nét nhẹ
-  vec3 n=(texture2D(tSrc,uv+vec2(uTexel.x,0.)).rgb+texture2D(tSrc,uv-vec2(uTexel.x,0.)).rgb+texture2D(tSrc,uv+vec2(0.,uTexel.y)).rgb+texture2D(tSrc,uv-vec2(0.,uTexel.y)).rgb)*.25;
-  c=max(c+clamp((c-n)*.35,-.12*(c+.02),.12*(c+.02)),0.);
-  c=mix(c,texture2D(tBloom,uv).rgb,uBloom);
+  vec3 a=texture2D(tSrc,uv+vec2(uTexel.x,0.)).rgb;
+  vec3 b=texture2D(tSrc,uv-vec2(uTexel.x,0.)).rgb;
+  vec3 d=texture2D(tSrc,uv+vec2(0.,uTexel.y)).rgb;
+  vec3 e=texture2D(tSrc,uv-vec2(0.,uTexel.y)).rgb;
+  if(uBloomAdd>.5){
+    // Contrast-Adaptive Sharpening theo giá trị đã chuẩn hoá phơi sáng: cực nét, không tạo viền trắng giả
+    vec3 ce=c*uExp, ae=a*uExp, be=b*uExp, de=d*uExp, ee=e*uExp;
+    vec3 mn=min(ce,min(min(ae,be),min(de,ee)));
+    vec3 mx=max(ce,max(max(ae,be),max(de,ee)));
+    vec3 amp=clamp(min(mn,max(2.5-mx,0.))/max(mx,vec3(.001)),0.,1.);
+    vec3 w=-sqrt(amp)*(uSharp*.2);
+    c=max((c+(a+b+d+e)*w)/(1.+4.*w),0.);
+    c+=texture2D(tBloom,uv).rgb*(uBloom*1.35);
+  } else {
+    // làm nét nhẹ
+    vec3 n=(a+b+d+e)*.25;
+    c=max(c+clamp((c-n)*.35,-.12*(c+.02),.12*(c+.02)),0.);
+    c=mix(c,texture2D(tBloom,uv).rgb,uBloom);
+  }
   c*=uExp;
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.42;
   c=aces(c*1.22);
   c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.10);
   c=pow(max(c,0.),vec3(1./2.2));
-  c+=(h(gl_FragCoord.xy+fract(uT)*61.)-.5)/190.;
+  c+=(h(gl_FragCoord.xy+fract(uT)*61.)-.5)/(uBloomAdd>.5?255.:190.);
   gl_FragColor=vec4(c*(1.-uFade),1.);
 }`;
 
@@ -213,15 +238,26 @@ export const QUALITY = {
   },
   ultra: {
     label: 'Rất cao',
-    msaa: 4,
+    msaa: 8,
     clouds: 1,
-    steps: 84,
-    cloudScale: 0.5,
+    steps: 128,
+    cloudScale: 0.75,
     shadow: 4096,
     wide: true,
+    wideShadow: 4096,
+    wideEvery: 1,
+    shadowRadius: 1.4,
+    ckptShadow: 2048,
+    ckptScale: 2,
     dpr: 2,
-    houses: 9000,
-    trees: 8000,
+    supersample: true,
+    noDyn: true,
+    bloomThresh: 1.15,
+    bloomAdd: 1,
+    sharp: 0.7,
+    houses: 16000,
+    nearHouses: 3500,
+    trees: 12000,
     aniso: 16,
   },
 };
@@ -260,13 +296,20 @@ export class Pipeline {
       uRain: n(0),
       uAspect: n(1.7),
     });
-    this.mDown = fsMaterial(DOWN_FRAG, { tSrc: n(null), uTexel: n(new THREE.Vector2()), uFirst: n(0) });
+    this.mDown = fsMaterial(DOWN_FRAG, {
+      tSrc: n(null),
+      uTexel: n(new THREE.Vector2()),
+      uFirst: n(0),
+      uBloomThresh: n(0),
+    });
     this.mUp = fsMaterial(UP_FRAG, { tSrc: n(null), tBase: n(null), uTexel: n(new THREE.Vector2()), uMix: n(0.6) });
     this.mFinal = fsMaterial(FINAL_FRAG, {
       tSrc: n(null),
       tBloom: n(null),
       uExp: n(1),
       uBloom: n(0.05),
+      uBloomAdd: n(0),
+      uSharp: n(0.35),
       uTexel: n(new THREE.Vector2()),
       uT: n(0),
       uFade: n(0),
@@ -289,10 +332,11 @@ export class Pipeline {
     this.w = w;
     this.h = h;
     const H = THREE.HalfFloatType;
+    const samples = Math.min(this.q.msaa, this.r.capabilities.maxSamples || 4);
     const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     depthTexture.minFilter = depthTexture.magFilter = THREE.NearestFilter;
-    this.rtScene = new THREE.WebGLRenderTarget(w, h, { type: H, samples: this.q.msaa, depthTexture });
-    this.rtComp = new THREE.WebGLRenderTarget(w, h, { type: H, samples: this.q.msaa });
+    this.rtScene = new THREE.WebGLRenderTarget(w, h, { type: H, samples, depthTexture });
+    this.rtComp = new THREE.WebGLRenderTarget(w, h, { type: H, samples });
     const cw = Math.max(2, Math.round(w * this.q.cloudScale)),
       ch = Math.max(2, Math.round(h * this.q.cloudScale));
     const o = { type: H, depthBuffer: false };
@@ -375,6 +419,7 @@ export class Pipeline {
       d.tSrc.value = src;
       d.uTexel.value.set(1 / sw, 1 / sh);
       d.uFirst.value = i === 0 ? 1 : 0;
+      d.uBloomThresh.value = this.q.bloomThresh || 0;
       fullscreen(r, this.mDown, this.mip[i]);
       src = this.mip[i].texture;
       sw = this.mip[i].width;
@@ -396,6 +441,8 @@ export class Pipeline {
     f.tBloom.value = src;
     f.uExp.value = opt.exposure;
     f.uBloom.value = opt.bloom;
+    f.uBloomAdd.value = this.q.bloomAdd || 0;
+    f.uSharp.value = this.q.sharp || 0.35;
     f.uTexel.value.set(1 / this.w, 1 / this.h);
     f.uT.value = opt.time;
     f.uFade.value = opt.fade || 0;

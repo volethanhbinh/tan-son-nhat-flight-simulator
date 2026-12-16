@@ -52,7 +52,41 @@ export class Cockpit {
     this.sun.target.position.set(0, Y(0.9), Z(3));
     this.labels = [];
     this.screens = [];
+    this.screenScale = 1;
     this.build();
+  }
+
+  /** Cập nhật bóng đổ và độ phân giải màn hình buồng lái theo cấu hình đồ họa. */
+  setQuality(q, maxAniso = 16) {
+    const sz = q.ckptShadow || 1024;
+    if (this.sun.shadow.mapSize.x !== sz) {
+      this.sun.shadow.mapSize.set(sz, sz);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.sun.shadow.radius = q.shadowRadius ?? 2;
+    const scale = q.ckptScale || 1;
+    const aniso = Math.min(q.aniso || 8, maxAniso);
+    if (scale !== this.screenScale) {
+      this.screenScale = scale;
+      for (const s of this.screens) {
+        s.c.width = s.pw * scale;
+        s.c.height = s.ph * scale;
+        const nextTex = canvasTex(s.c, { aniso });
+        s.t.dispose();
+        s.t = nextTex;
+        s.mat.map = nextTex;
+        s.mat.needsUpdate = true;
+        s.next = 0;
+      }
+    } else {
+      for (const s of this.screens) {
+        if (s.t.anisotropy !== aniso) {
+          s.t.anisotropy = aniso;
+          s.t.needsUpdate = true;
+        }
+      }
+    }
   }
 
   add(g, m, { cast = true, parent = this.scene } = {}) {
@@ -387,7 +421,7 @@ export class Cockpit {
     if (!s) {
       const [c, g] = canvas(pw, ph),
         t = canvasTex(c, { aniso: 8 });
-      s = { c, g, t, mat: new THREE.MeshBasicMaterial({ map: t }), draw, every, next: Math.random() * 0.1 };
+      s = { c, g, t, pw, ph, mat: new THREE.MeshBasicMaterial({ map: t }), draw, every, next: Math.random() * 0.1 };
       this.screens.push(s);
     }
     const o = this.add(new THREE.PlaneGeometry(w, h), s.mat, { cast: false, parent: parent || this.scene });
@@ -694,6 +728,7 @@ export class Cockpit {
       s.mat.color.setScalar(lum * 0.92);
       if (visible && time >= s.next) {
         s.next = time + s.every;
+        s.g.setTransform(this.screenScale, 0, 0, this.screenScale, 0, 0);
         s.draw(s.g, st);
         s.t.needsUpdate = true;
       }

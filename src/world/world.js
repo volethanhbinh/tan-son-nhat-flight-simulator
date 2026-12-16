@@ -68,6 +68,8 @@ export class World {
         .then((t) => (tick(), t)),
     ]);
     this.airport = ap;
+    this.satNear = near;
+    this.satFar = far;
     await step(0.42, 'Đang tạo kết cấu bề mặt…');
     this.detailU.value = makeDetailNoise();
     U.uWeather.value = makeWeatherMap();
@@ -113,7 +115,7 @@ export class World {
       ts = q.trees;
     for (const h of this.houseLod) {
       const d = Math.hypot(h.cx - p.x, h.cz - p.z, p.y * 0.8);
-      h.near.visible = d < Math.min(1500, hs);
+      h.near.visible = d < Math.min(q.nearHouses || 1500, hs);
       h.far.visible = !h.near.visible && d < hs * Math.min(1.35, far);
     }
     for (const t of this.treeLod) t.m.visible = Math.hypot(t.cx - p.x, t.cz - p.z, p.y * 0.8) < ts;

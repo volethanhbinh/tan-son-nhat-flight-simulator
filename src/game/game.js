@@ -197,11 +197,15 @@ export class Game {
     const q = QUALITY[id];
     this.dyn = 1;
     this.slow = 0;
+    this.trial = null;
     this.pipe.setQuality(q);
     const { sun, sun2 } = this.atmo;
+    const maxTex = this.renderer.capabilities.maxTextureSize || 4096;
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const aniso = Math.min(q.aniso || 8, maxAniso);
     for (const [l, R, sz, far, nb] of [
-      [sun, 34, q.shadow, 1600, 0.04],
-      [sun2, 1300, 2048, 6500, 1.2],
+      [sun, 34, Math.min(q.shadow, maxTex), 1600, 0.04],
+      [sun2, 1300, Math.min(q.wideShadow || 2048, maxTex), 6500, 1.2],
     ]) {
       l.castShadow = true;
       l.shadow.mapSize.set(sz, sz);
@@ -211,17 +215,52 @@ export class Game {
       l.shadow.camera.updateProjectionMatrix();
       l.shadow.bias = -0.0005;
       l.shadow.normalBias = nb;
-      l.shadow.radius = 2;
+      l.shadow.radius = q.shadowRadius ?? 2;
     }
     sun2.visible = q.wide;
     sun2.shadow.autoUpdate = false;
     sun2.shadow.needsUpdate = true;
+    const seen = new Set();
+    const bumpTex = (t) => {
+      if (!t || !t.isTexture || seen.has(t) || t.isRenderTargetTexture || t.isDepthTexture || t.isData3DTexture) return;
+      seen.add(t);
+      if (t.anisotropy !== aniso) {
+        t.anisotropy = aniso;
+        t.needsUpdate = true;
+      }
+    };
+    const scanMat = (m) => {
+      if (!m) return;
+      bumpTex(m.map);
+      bumpTex(m.roughnessMap);
+      bumpTex(m.emissiveMap);
+      if (m.userData?.uniforms) for (const u of Object.values(m.userData.uniforms)) bumpTex(u?.value);
+    };
+    for (const sc of [this.scene, this.ckpt?.scene])
+      sc?.traverse((o) => {
+        if (!o.material) return;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) scanMat(m);
+      });
+    bumpTex(this.world?.detailU?.value);
+    bumpTex(this.world?.satNear);
+    bumpTex(this.world?.satFar);
+    this.ckpt?.setQuality(q, maxAniso);
     this.save();
   }
   setLivery(id) {
     if (!LIVERIES[id]) return;
     this.opt.livery = id;
     this.model?.setLivery(id);
+    if (this.model && this.pipe?.q) {
+      const aniso = Math.min(this.pipe.q.aniso || 8, this.renderer.capabilities.getMaxAnisotropy());
+      for (const m of Object.values(this.model.mats))
+        for (const q of Array.isArray(m) ? m : [m])
+          for (const t of [q?.map, q?.roughnessMap])
+            if (t?.isTexture && t.anisotropy !== aniso) {
+              t.anisotropy = aniso;
+              t.needsUpdate = true;
+            }
+    }
     this.save();
   }
   save() {
@@ -1255,6 +1294,11 @@ export class Game {
 
   /** Tự hạ độ phân giải khi máy yếu; hoàn lại nếu hạ mà không nhanh hơn (trình duyệt chỉ bị giới hạn khung hình). */
   tuneResolution(raw) {
+    if (this.pipe.q.noDyn) {
+      this.dyn = 1;
+      this.trial = null;
+      return;
+    }
     if (document.hidden || this.state === 'loading' || raw > 0.25) return;
     this.frameMs = lerp(this.frameMs, raw * 1000, 0.05);
     this.slow = (this.slow || 0) + raw;
@@ -1279,8 +1323,18 @@ export class Game {
     const { cam, atmo, pipe, renderer, ac, model, ckpt, world } = this,
       q = pipe.q,
       { w: W, h: H } = this.shotSize || { w: innerWidth, h: innerHeight },
-      px = this.shotSize ? 1 : Math.min(devicePixelRatio || 1, q.dpr) * this.dyn,
-      w = Math.round(W * px),
+      dpr = devicePixelRatio || 1;
+    let px = this.shotSize ? 1 : (q.supersample ? Math.max(dpr, q.dpr) : Math.min(dpr, q.dpr)) * this.dyn;
+    if (!this.shotSize && q.supersample) {
+      const gl = renderer.getContext();
+      const maxDim = Math.min(
+        5120,
+        renderer.capabilities.maxTextureSize || 4096,
+        gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096,
+      );
+      px = Math.min(px, maxDim / Math.max(W, H, 1));
+    }
+    const w = Math.round(W * px),
       h = Math.round(H * px);
     if (this.canvas.width !== w || this.canvas.height !== h) {
       renderer.setSize(w, h, false);
@@ -1309,7 +1363,7 @@ export class Game {
     this.rain.update(dt, this.weather.rain, this.wind.vec, this.camVel);
     this.frameN = (this.frameN || 0) + 1;
     atmo.updateShadows(this.vPos, _v.copy(cam.position).setY(0), 1300);
-    if (q.wide && this.frameN % 3 === 0) atmo.sun2.shadow.needsUpdate = true;
+    if (q.wide && this.frameN % (q.wideEvery || 3) === 0) atmo.sun2.shadow.needsUpdate = true;
     const st = { ac, ap: this.ap, wind: this.wind, msgs: this.msgs, ndRange: this.ndRange, master: this.master };
     if (inside) {
       const vis = (this.sunVis = lerp(this.sunVis ?? 1, atmo.sunVisibility(cam.position), Math.min(1, dt * 1.5)));
