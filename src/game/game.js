@@ -219,7 +219,7 @@ export class Game {
     }
     sun2.visible = q.wide;
     sun2.shadow.autoUpdate = false;
-    sun2.shadow.needsUpdate = true;
+    this.atmo.invalidateWideShadow(q.wide);
     const seen = new Set();
     const bumpTex = (t) => {
       if (!t || !t.isTexture || seen.has(t) || t.isRenderTargetTexture || t.isDepthTexture || t.isData3DTexture) return;
@@ -1365,8 +1365,13 @@ export class Game {
     world.update(cam, q, this.wind, h);
     this.rain.update(dt, this.weather.rain, this.wind.vec, this.camVel);
     this.frameN = (this.frameN || 0) + 1;
-    atmo.updateShadows(this.vPos, _v.copy(cam.position).setY(0), 1300);
-    if (q.wide && this.frameN % (q.wideEvery || 3) === 0) atmo.sun2.shadow.needsUpdate = true;
+    atmo.updateShadows(this.vPos, _v.copy(cam.position).setY(0), 1300, {
+      wide: q.wide,
+      minGap: q.wideEvery || 3,
+      frame: this.frameN,
+      force: !!this.cut,
+      mover: this.traffic?.group,
+    });
     const st = { ac, ap: this.ap, wind: this.wind, msgs: this.msgs, ndRange: this.ndRange, master: this.master };
     if (inside) {
       const vis = (this.sunVis = lerp(this.sunVis ?? 1, atmo.sunVisibility(cam.position), Math.min(1, dt * 1.5)));

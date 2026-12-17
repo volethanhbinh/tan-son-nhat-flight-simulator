@@ -33,8 +33,6 @@ export class World {
     this.obstacles = new ObstacleGrid();
     this.paved = () => true;
     this.inAirport = () => true;
-    this.frustum = new THREE.Frustum();
-    this._m = new THREE.Matrix4();
   }
 
   async load(progress) {

@@ -402,6 +402,19 @@ export class Atmosphere {
     this.hour = 9;
     this.lastKey = '';
     this.lightDir = new THREE.Vector3(0, 1, 0);
+    this._ws = {
+      x: NaN,
+      z: NaN,
+      lx: NaN,
+      ly: NaN,
+      lz: NaN,
+      fx: NaN,
+      fz: NaN,
+      tx: NaN,
+      tz: NaN,
+      tv: false,
+      frame: -999,
+    };
     this.envScene = new THREE.Scene();
     this.envDome = new THREE.Mesh(
       new THREE.SphereGeometry(10, 32, 16),
@@ -522,21 +535,60 @@ export class Atmosphere {
     return 1 - 0.72 * smoothstep(0.25, 0.85, c) * Math.min(U.uCloudDens.value, 1);
   }
 
-  /** Cập nhật bóng đổ: focus = vị trí máy bay, center = tâm vùng bóng rộng. */
-  updateShadows(focus, center, wideR) {
+  invalidateWideShadow(needsUpdate = true) {
+    this._ws.x = NaN;
+    this.sun2.shadow.needsUpdate = needsUpdate;
+  }
+
+  /** Cập nhật bóng đổ: focus = vị trí máy bay, center = tâm vùng bóng rộng. Trả về true nếu sun2 cần vẽ lại. */
+  updateShadows(focus, center, wideR, { wide = true, minGap = 1, frame = 0, force = false, mover = null } = {}) {
     const L = this.lightDir;
     const s0 = this.sun,
       s1 = this.sun2;
     s0.target.position.copy(focus);
     s0.position.copy(focus).addScaledVector(L, 400);
+    s0.target.updateMatrixWorld();
+    s0.updateMatrixWorld();
+    if (!wide) return false;
     const step = ((wideR * 2) / 2048) * 8;
     const cx = Math.round(center.x / step) * step,
       cz = Math.round(center.z / step) * step;
+    const w = this._ws;
+    const sunMoved =
+      Math.abs(L.x - w.lx) > 1e-4 || Math.abs(L.y - w.ly) > 1e-4 || Math.abs(L.z - w.lz) > 1e-4;
+    const gridMoved = cx !== w.x || cz !== w.z;
+    const focusMoved = Math.hypot(focus.x - w.fx, focus.z - w.fz) > 12;
+    const moverInRange =
+      !!mover &&
+      mover.visible &&
+      Math.abs(mover.position.x - cx) < wideR + 40 &&
+      Math.abs(mover.position.z - cz) < wideR + 40;
+    const moverChanged =
+      moverInRange !== w.tv ||
+      (moverInRange && Math.hypot(mover.position.x - w.tx, mover.position.z - w.tz) > 20);
+    const mustNow = force || Number.isNaN(w.x) || sunMoved;
+    const dirty = mustNow || gridMoved || focusMoved || moverChanged;
+    if (!dirty || (!mustNow && frame - w.frame < minGap)) return false;
     s1.target.position.set(cx, 0, cz);
     s1.position.set(cx, 0, cz).addScaledVector(L, 2400);
-    s0.target.updateMatrixWorld();
     s1.target.updateMatrixWorld();
-    s0.updateMatrixWorld();
     s1.updateMatrixWorld();
+    s1.shadow.needsUpdate = true;
+    w.x = cx;
+    w.z = cz;
+    w.lx = L.x;
+    w.ly = L.y;
+    w.lz = L.z;
+    w.fx = focus.x;
+    w.fz = focus.z;
+    w.tv = moverInRange;
+    if (moverInRange) {
+      w.tx = mover.position.x;
+      w.tz = mover.position.z;
+    } else {
+      w.tx = w.tz = NaN;
+    }
+    w.frame = frame;
+    return true;
   }
 }

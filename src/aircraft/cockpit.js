@@ -506,9 +506,10 @@ export class Cockpit {
     top.position.set(0, Y(0.1165), Z(3.42));
     this.pedTop = top.material;
     // MCDU
+    let mcdu = null;
     for (const x of [-0.135, 0.135]) {
       const b = this.box(0.16, 0.05, 0.2, x, 0.145, 2.93, M.dark, 0.42);
-      this.screen(
+      mcdu = this.screen(
         256,
         200,
         0.118,
@@ -543,6 +544,7 @@ export class Cockpit {
         },
         1,
         b,
+        mcdu,
       );
       const o = b.children.at(-1);
       o.position.set(0, 0.026, -0.045);
