@@ -238,20 +238,21 @@ export const QUALITY = {
   },
   ultra: {
     label: 'Rất cao',
-    msaa: 8,
+    msaa: 4,
     clouds: 1,
-    steps: 128,
-    cloudScale: 0.75,
-    shadow: 4096,
+    steps: 64,
+    cloudScale: 0.5,
+    shadow: 2048,
     wide: true,
-    wideShadow: 4096,
-    wideEvery: 1,
+    wideShadow: 2048,
+    wideEvery: 3,
     shadowRadius: 1.4,
     ckptShadow: 2048,
     ckptScale: 2,
-    dpr: 2,
-    supersample: true,
+    dpr: 1.5,
+    renderScale: 1,
     noDyn: true,
+    bloomLevels: 5,
     bloomThresh: 1.15,
     bloomAdd: 1,
     sharp: 0.7,
@@ -348,13 +349,14 @@ export class Pipeline {
     }
     this.mip = [];
     this.mipUp = [];
+    const bloomLevels = Math.max(2, this.q.bloomLevels ?? 6);
     let bw = w,
       bh = h;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < bloomLevels; i++) {
       bw = Math.max(2, bw >> 1);
       bh = Math.max(2, bh >> 1);
       this.mip.push(new THREE.WebGLRenderTarget(bw, bh, o));
-      this.mipUp.push(new THREE.WebGLRenderTarget(bw, bh, o));
+      if (i < bloomLevels - 1) this.mipUp.push(new THREE.WebGLRenderTarget(bw, bh, o));
     }
     this.frame = 0;
   }
@@ -362,7 +364,7 @@ export class Pipeline {
     for (const t of [this.rtScene, this.rtComp, this.rtCloud, ...(this.hist || []), ...(this.mip || []), ...(this.mipUp || [])])
       t?.dispose();
     this.rtScene?.depthTexture?.dispose();
-    this.rtCloud = this.hist = null;
+    this.rtCloud = this.hist = this.mip = this.mipUp = null;
   }
 
   /** inside = { scene, camera } vẽ đè sau khi ghép mây (buồng lái). */

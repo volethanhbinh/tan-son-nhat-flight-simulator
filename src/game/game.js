@@ -1323,8 +1323,11 @@ export class Game {
     const { cam, atmo, pipe, renderer, ac, model, ckpt, world } = this,
       q = pipe.q,
       { w: W, h: H } = this.shotSize || { w: innerWidth, h: innerHeight },
-      dpr = devicePixelRatio || 1;
-    let px = this.shotSize ? 1 : (q.supersample ? Math.max(dpr, q.dpr) : Math.min(dpr, q.dpr)) * this.dyn;
+      dpr = devicePixelRatio || 1,
+      renderScale = q.renderScale ?? 1;
+    let px = this.shotSize
+      ? 1
+      : (q.supersample ? Math.max(dpr, q.dpr) : Math.min(dpr, q.dpr)) * renderScale * this.dyn;
     if (!this.shotSize && q.supersample) {
       const gl = renderer.getContext();
       const maxDim = Math.min(
