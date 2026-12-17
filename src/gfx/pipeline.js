@@ -248,7 +248,7 @@ export const QUALITY = {
     wideEvery: 3,
     shadowRadius: 1.4,
     ckptShadow: 2048,
-    ckptScale: 2,
+    ckptScale: 1.5,
     dpr: 1.5,
     renderScale: 1,
     noDyn: true,

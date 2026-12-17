@@ -14,6 +14,7 @@ import { Audio } from '../audio/audio.js';
 import { Input } from '../ui/input.js';
 import { UI } from '../ui/ui.js';
 import { Coach, gradeLanding } from './coach.js';
+import { buildAtc } from './atc.js';
 import { Traffic } from './traffic.js';
 import { Recorder } from './recorder.js';
 import { Replay } from './replay.js';
@@ -24,6 +25,7 @@ import { DEG, RAD, KT, FT, FPM, NM, clamp, lerp, smoothstep, wrapPi } from '../s
 const DT = 1 / 120;
 const _v = new THREE.Vector3(),
   _v2 = new THREE.Vector3(),
+  _c = new THREE.Color(),
   _q = new THREE.Quaternion(),
   _e = new THREE.Euler(),
   UP = new THREE.Vector3(0, 1, 0);
@@ -43,27 +45,6 @@ const store = {
     }
   },
 };
-const spell = (s) =>
-  String(s)
-    .split('')
-    .map(
-      (c) =>
-        ({
-          0: 'zero',
-          1: 'one',
-          2: 'two',
-          3: 'three',
-          4: 'four',
-          5: 'five',
-          6: 'six',
-          7: 'seven',
-          8: 'eight',
-          9: 'niner',
-          L: 'left',
-          R: 'right',
-        })[c] || c,
-    )
-    .join(' ');
 
 export class Game {
   constructor(canvas) {
@@ -160,7 +141,7 @@ export class Game {
         '600 40px "Be Vietnam Pro"',
         '700 40px "Be Vietnam Pro"',
         '800 40px "Be Vietnam Pro"',
-      ].map((f) => document.fonts?.load(f, 'HCMUT BK TP.HCM VN-HCMUT23 Phương Nam Air ĐỒNG BẰNG').catch(() => {})),
+      ].map((f) => document.fonts?.load(f, 'HCMUT BK TP.HCM VN-HCMUT23 Phương Nam Air VN-A320').catch(() => {})),
     ]);
     this.scene.add(this.world.group);
     this.ui.loading(0.92, 'Đang lắp ráp chiếc A320…');
@@ -251,6 +232,7 @@ export class Game {
     if (!LIVERIES[id]) return;
     this.opt.livery = id;
     this.model?.setLivery(id);
+    this.ckpt?.invalidateScreens();
     if (this.model && this.pipe?.q) {
       const aniso = Math.min(this.pipe.q.aniso || 8, this.renderer.capabilities.getMaxAnisotropy());
       for (const m of Object.values(this.model.mats))
@@ -753,26 +735,15 @@ export class Game {
   }
 
   atc() {
-    const rw = this.ap.runway.name,
-      ws = Math.round(this.opt.wind),
-      wd = String(Math.round(this.opt.wdir / 10) * 10).padStart(3, '0'),
-      wt = `wind ${spell(wd)} degrees, ${spell(ws)} knots`,
-      vn = `gió ${wd} độ, ${ws} kt`,
-      cs = 'Phuong Nam three two zero';
-    const say = (en, vi) => {
-      this.audio.say(en, { radio: true });
-      this.ui.caption('Đài kiểm soát: “' + vi + '”', 7);
-    };
-    if (this.mission === 'takeoff')
-      say(
-        `${cs}, ${wt}, runway ${spell(rw)}, cleared for takeoff.`,
-        `Phương Nam 320, ${vn}, đường băng ${rw}, được phép cất cánh.`,
-      );
-    else if (this.mission === 'taxi')
-      say(`${cs}, pushback approved, runway ${spell(rw)}.`, `Phương Nam 320, được phép đẩy lùi, dùng đường băng ${rw}.`);
-    else if (this.mission !== 'free')
-      say(`${cs}, ${wt}, runway ${spell(rw)}, cleared to land.`, `Phương Nam 320, ${vn}, đường băng ${rw}, được phép hạ cánh.`);
-    else say(`${cs}, radar contact, proceed as requested.`, 'Phương Nam 320, đã thấy trên radar, bay theo yêu cầu.');
+    const { en, vi } = buildAtc({
+      livery: this.opt.livery,
+      mission: this.mission,
+      runway: this.ap.runway.name,
+      wdir: this.opt.wdir,
+      wind: this.opt.wind,
+    });
+    this.audio.say(en, { radio: true });
+    this.ui.caption('Đài kiểm soát: “' + vi + '”', 7);
   }
 
   events() {
@@ -856,7 +827,8 @@ export class Game {
         this.best = g.score;
         store.set('best', g.score);
       }
-      this.result = { ...g, record: rec, rw: this.td.rw, auto: this.td.auto };
+      const liv = LIVERIES[this.opt.livery] || LIVERIES.hcmut;
+      this.result = { ...g, record: rec, rw: this.td.rw, auto: this.td.auto, callsign: liv.callsign, reg: liv.reg };
       this.showResult(() => ui.result(this.result));
     }
     // chạm rồi bay tiếp: tính lần hạ cánh sau như mới
@@ -1262,6 +1234,7 @@ export class Game {
   /** Nội dung chữ cho ảnh khoe điểm. */
   cardInfo() {
     const { opt, result: r } = this,
+      liv = LIVERIES[opt.livery] || LIVERIES.hcmut,
       h = Math.floor(opt.hour),
       clock = `${String(h).padStart(2, '0')}:${String(Math.round((opt.hour - h) * 60)).padStart(2, '0')}`,
       local = /^(localhost|127\.|\[?::1)/.test(location.hostname),
@@ -1272,7 +1245,7 @@ export class Game {
       title: r.title,
       by: r.auto ? 'autopilot hạ cánh' : 'tự tay hạ cánh',
       stats: r.items.slice(0, 3).map((i, k) => [i.val, ['Tốc độ chạm đất', 'Lệch tim đường băng', 'Sau ngưỡng đường băng'][k]]),
-      meta: [`Đường băng ${r.rw}`, ...meta].join(' · '),
+      meta: [r.callsign || liv.callsign, `Đường băng ${r.rw}`, ...meta].join(' · '),
       host,
     };
   }
@@ -1372,12 +1345,19 @@ export class Game {
       force: !!this.cut,
       mover: this.traffic?.group,
     });
-    const st = { ac, ap: this.ap, wind: this.wind, msgs: this.msgs, ndRange: this.ndRange, master: this.master };
+    const st = {
+      ac,
+      ap: this.ap,
+      wind: this.wind,
+      msgs: this.msgs,
+      ndRange: this.ndRange,
+      master: this.master,
+      livery: LIVERIES[this.opt.livery] || LIVERIES.hcmut,
+    };
     if (inside) {
       const vis = (this.sunVis = lerp(this.sunVis ?? 1, atmo.sunVisibility(cam.position), Math.min(1, dt * 1.5)));
       _v.copy(atmo.lightDir).applyQuaternion(_q.copy(this.vQuat).invert());
-      ckpt.sun.position.copy(ckpt.sun.target.position).addScaledVector(_v, 7);
-      ckpt.sun.color.copy(atmo.sun.color).multiplyScalar(vis * 0.9);
+      ckpt.updateSun(_v, _c.copy(atmo.sun.color).multiplyScalar(vis * 0.9), { frame: this.frameN, force: !!this.cut });
       const am = U.uAmbSky.value,
         lm = am.r * 0.3 + am.g * 0.5 + am.b * 0.2;
       ckpt.hemi.color.setRGB(lerp(lm, am.r, 0.25), lerp(lm, am.g, 0.25), lerp(lm, am.b, 0.25));

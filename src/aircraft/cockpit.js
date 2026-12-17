@@ -38,13 +38,16 @@ export class Cockpit {
       fleece: std({ color: 0xb9a98c, roughness: 1 }),
       yellow: std({ color: 0xc8a020 }),
       red: std({ color: 0xa31c14 }),
+      keys: std({ color: 0x5b6670 }),
     };
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
+    this.sun.shadow.autoUpdate = false;
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 0.5, far: 14 });
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.006;
+    this._sun = { x: NaN, y: NaN, z: NaN, frame: -999 };
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x554f48, 1);
     this.flood = new THREE.PointLight(0xffd9a8, 0, 4, 1.6);
     this.flood.position.set(0, Y(1.45), Z(3.3));
@@ -56,33 +59,75 @@ export class Cockpit {
     this.build();
   }
 
+  /** Đánh dấu shadow map buồng lái cần vẽ lại ở khung hình kế tiếp. */
+  invalidateShadow() {
+    this._sun.x = NaN;
+    this.sun.shadow.needsUpdate = true;
+  }
+
+  /** Đánh dấu toàn bộ màn hình buồng lái cần vẽ lại ở khung hình hiển thị kế tiếp. */
+  invalidateScreens() {
+    for (const s of this.screens) {
+      s.force = true;
+      s.next = 0;
+      s.lastKey = null;
+    }
+  }
+
+  /** Cập nhật ánh sáng mặt trời và chỉ vẽ lại shadow map buồng lái khi góc nắng đổi đáng kể. */
+  updateSun(localDir, color, { frame = 0, force = false, minGap = 2 } = {}) {
+    this.sun.color.copy(color);
+    const s = this._sun,
+      dx = localDir.x - s.x,
+      dy = localDir.y - s.y,
+      dz = localDir.z - s.z;
+    const mustNow = force || Number.isNaN(s.x);
+    const moved = dx * dx + dy * dy + dz * dz > 0.015 * 0.015;
+    if (!mustNow && (!moved || frame - s.frame < minGap)) return false;
+    this.sun.position.copy(this.sun.target.position).addScaledVector(localDir, 7);
+    this.sun.updateMatrixWorld();
+    this.sun.shadow.needsUpdate = true;
+    s.x = localDir.x;
+    s.y = localDir.y;
+    s.z = localDir.z;
+    s.frame = frame;
+    return true;
+  }
+
   /** Cập nhật bóng đổ và độ phân giải màn hình buồng lái theo cấu hình đồ họa. */
   setQuality(q, maxAniso = 16) {
-    const sz = q.ckptShadow || 1024;
+    const sz = q.ckptShadow || 1024,
+      nextRadius = q.shadowRadius ?? 2;
+    let shadowDirty = false;
     if (this.sun.shadow.mapSize.x !== sz) {
       this.sun.shadow.mapSize.set(sz, sz);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
+      shadowDirty = true;
     }
-    this.sun.shadow.radius = q.shadowRadius ?? 2;
+    if (this.sun.shadow.radius !== nextRadius) {
+      this.sun.shadow.radius = nextRadius;
+      shadowDirty = true;
+    }
+    if (shadowDirty) this.invalidateShadow();
     const scale = q.ckptScale || 1;
-    const aniso = Math.min(q.aniso || 8, maxAniso);
+    const screenAniso = Math.min(q.aniso || 4, 4, maxAniso);
     if (scale !== this.screenScale) {
       this.screenScale = scale;
       for (const s of this.screens) {
-        s.c.width = s.pw * scale;
-        s.c.height = s.ph * scale;
-        const nextTex = canvasTex(s.c, { aniso });
+        s.c.width = Math.round(s.pw * scale);
+        s.c.height = Math.round(s.ph * scale);
+        const nextTex = canvasTex(s.c, { aniso: screenAniso });
         s.t.dispose();
         s.t = nextTex;
         s.mat.map = nextTex;
         s.mat.needsUpdate = true;
-        s.next = 0;
       }
+      this.invalidateScreens();
     } else {
       for (const s of this.screens) {
-        if (s.t.anisotropy !== aniso) {
-          s.t.anisotropy = aniso;
+        if (s.t.anisotropy !== screenAniso) {
+          s.t.anisotropy = screenAniso;
           s.t.needsUpdate = true;
         }
       }
@@ -97,8 +142,8 @@ export class Cockpit {
     return o;
   }
   /** Hộp: kích thước w,h,d; tâm x, y (so trục thân), s (trạm); nghiêng rx. */
-  box(w, h, d, x, y, s, m, rx = 0, parent) {
-    const o = this.add(new THREE.BoxGeometry(w, h, d), m, { parent });
+  box(w, h, d, x, y, s, m, rx = 0, parent, cast = true) {
+    const o = this.add(new THREE.BoxGeometry(w, h, d), m, { parent, cast });
     o.position.set(x, Y(y), Z(s));
     o.rotation.x = rx;
     return o;
@@ -135,19 +180,16 @@ export class Cockpit {
       roughness: 0.85,
       alphaMap: alpha,
       alphaTest: 0.5,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
     shellMat.shadowSide = THREE.DoubleSide;
-    const edge = shellMat.clone();
-    edge.color.set(0x4a535a);
-    const layers = 7;
-    for (let k = 0; k < layers; k++) {
+    {
       const pos = [],
         uv = [],
         idx = [],
-        A = 46,
-        B = 72,
-        inset = 0.012 + (k / (layers - 1)) * 0.05;
+        A = 36,
+        B = 56,
+        inset = 0.062;
       for (let i = 0; i <= A; i++)
         for (let j = 0; j <= B; j++) {
           const s = lerp(S0, S1, i / A),
@@ -164,8 +206,41 @@ export class Cockpit {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(idx);
       geo.computeVertexNormals();
-      const o = this.add(geo, k === layers - 1 ? shellMat : edge, { cast: k === 0 });
-      if (k > 0 && k < layers - 1) o.receiveShadow = false;
+      this.add(geo, shellMat, { cast: true });
+    }
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: 0x4a535a,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    });
+    {
+      const jPos = [],
+        jIdx = [],
+        N = 6;
+      for (const side of [1, -1]) {
+        for (const w of WINDOWS) {
+          for (let e = 0; e < w.length; e++) {
+            const [s0, a0] = w[e],
+              [s1, a1] = w[(e + 1) % w.length],
+              base = jPos.length / 3;
+            for (let k = 0; k <= N; k++) {
+              const t = k / N,
+                s = lerp(s0, s1, t),
+                a = side * lerp(a0, a1, t) * DEG;
+              jPos.push(...surf(s, a, 0.01), ...surf(s, a, 0.065));
+              if (k < N) {
+                const p = base + k * 2;
+                jIdx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2);
+              }
+            }
+          }
+        }
+      }
+      const jGeo = new THREE.BufferGeometry();
+      jGeo.setAttribute('position', new THREE.Float32BufferAttribute(jPos, 3));
+      jGeo.setIndex(jIdx);
+      jGeo.computeVertexNormals();
+      this.add(jGeo, edgeMat, { cast: true });
     }
     // sàn, vách sau, thành dưới
     this.box(3.6, 0.04, 4, 0, -0.58, 3.5, M.dark);
@@ -176,7 +251,7 @@ export class Cockpit {
       const w = this.box(0.06, 1.3, 2.9, x * 1.42, 0.0, 3.6, M.panel);
       w.rotation.z = x * 0.08;
       this.box(0.34, 0.62, 1.5, x * 1.2, -0.08, 3.2, M.panel);
-      this.box(0.34, 0.03, 1.5, x * 1.2, 0.24, 3.2, M.dark);
+      this.box(0.34, 0.03, 1.5, x * 1.2, 0.24, 3.2, M.dark, 0, undefined, false);
     }
     this.box(2.9, 1.5, 0.05, 0, -0.1, 1.9, M.black);
 
@@ -216,9 +291,23 @@ export class Cockpit {
     // ---------- FCU ----------
     this.box(0.7, 0.125, 0.1, 0, 0.74, 2.7, M.panel);
     const FZ = 2.752;
-    this.fcu = this.screen(1024, 128, 0.5, 0.047, 0, 0.782, FZ, 0, (q, st) => drawFCU(q, st.ac, st.ap), 0.15);
+    this.fcu = this.screen(
+      1024,
+      128,
+      0.5,
+      0.047,
+      0,
+      0.782,
+      FZ,
+      0,
+      (q, st) => drawFCU(q, st.ac, st.ap),
+      0.1,
+      null,
+      null,
+      (st) => `${Math.round(st.ap.sel.spd)}|${Math.round(st.ap.sel.hdg)}|${Math.round(st.ap.sel.alt)}|${st.ap.mode.vert === 'VS' ? st.ap.sel.vs : '-'}`,
+    );
     const knob = (x, name, act, r = 0.015) => {
-      const o = this.add(new THREE.CylinderGeometry(r, r * 1.12, 0.026, 20).rotateX(Math.PI / 2), M.dark);
+      const o = this.add(new THREE.CylinderGeometry(r, r * 1.12, 0.026, 20).rotateX(Math.PI / 2), M.dark, { cast: false });
       o.position.set(x, Y(0.717), Z(FZ + 0.012));
       const mk = this.add(new THREE.BoxGeometry(0.0025, r * 1.8, 0.002), M.white, { parent: o, cast: false });
       mk.position.z = 0.0135;
@@ -232,7 +321,7 @@ export class Cockpit {
       vs: knob(0.192, 'V/S: lăn chuột để chỉnh tốc độ lên xuống', 'vs'),
     };
     const btn = (x, y, lab, name, act, lit) => {
-      const o = this.add(new THREE.BoxGeometry(0.03, 0.021, 0.012), M.dark);
+      const o = this.add(new THREE.BoxGeometry(0.03, 0.021, 0.012), M.dark, { cast: false });
       o.position.set(x, Y(y), Z(FZ + 0.004));
       const [cv, q] = canvas(96, 64),
         t = canvasTex(cv, { aniso: 4 }),
@@ -268,7 +357,7 @@ export class Cockpit {
     for (const x of [-0.62, 0.62]) {
       this.box(0.24, 0.1, 0.09, x, 0.735, 2.715, M.panel);
       for (const k of [-0.07, 0, 0.07]) {
-        const o = this.add(new THREE.CylinderGeometry(0.013, 0.015, 0.022, 16).rotateX(Math.PI / 2), M.dark);
+        const o = this.add(new THREE.CylinderGeometry(0.013, 0.015, 0.022, 16).rotateX(Math.PI / 2), M.dark, { cast: false });
         o.position.set(x + k, Y(0.725), Z(2.77));
       }
     }
@@ -303,19 +392,19 @@ export class Cockpit {
     const pfd = (q, s) => drawPFD(q, s.ac, s.ap),
       nd = (q, s) => drawND(q, s.ac, s.ap, s.wind, s.ndRange);
     const du = (x, y, sz, fn, rate, share) => {
-      const b = this.add(new THREE.BoxGeometry(sz + 0.034, sz + 0.04, 0.022), M.dark, { parent: pn });
+      const b = this.add(new THREE.BoxGeometry(sz + 0.034, sz + 0.04, 0.022), M.dark, { parent: pn, cast: false });
       b.position.set(x, y, 0.004);
       return this.screen(512, 512, sz, sz, x, y, 0.0165, 0, fn, rate, pn, share);
     };
-    const A = du(-0.7, 0.045, 0.196, pfd, 0.03),
-      B = du(-0.462, 0.045, 0.196, nd, 0.09);
+    const A = du(-0.7, 0.045, 0.196, pfd, 0.033),
+      B = du(-0.462, 0.045, 0.196, nd, 0.11);
     du(0.7, 0.045, 0.196, pfd, 0, A);
     du(0.462, 0.045, 0.196, nd, 0, B);
-    du(0, 0.115, 0.178, (q, s) => drawEWD(q, s.ac, s.msgs), 0.1);
-    du(0, -0.112, 0.178, (q, s) => drawSD(q, s.ac), 0.15);
+    du(0, 0.115, 0.178, (q, s) => drawEWD(q, s.ac, s.msgs), 0.13);
+    du(0, -0.112, 0.178, (q, s) => drawSD(q, s.ac), 0.18);
     this.tex = { pfd: A, nd: B };
     // đồng hồ dự phòng
-    const isis = this.add(new THREE.BoxGeometry(0.11, 0.11, 0.02), M.dark, { parent: pn });
+    const isis = this.add(new THREE.BoxGeometry(0.11, 0.11, 0.02), M.dark, { parent: pn, cast: false });
     isis.position.set(-0.235, 0.1, 0.004);
     this.screen(
       256,
@@ -352,20 +441,55 @@ export class Cockpit {
         q.fillText(Math.round(d.ias), 25, 135);
         q.fillText(Math.round(d.alt / 10) * 10, 228, 135);
       },
-      0.12,
+      0.14,
       pn,
     );
+    // biển số đăng bạ & hãng bay dưới đồng hồ dự phòng
+    {
+      const regPlate = this.add(new THREE.BoxGeometry(0.11, 0.036, 0.008), M.dark, { parent: pn, cast: false });
+      regPlate.position.set(-0.235, 0.014, 0.004);
+      const [cv, q] = canvas(256, 76),
+        tx = canvasTex(cv, { aniso: 8 }),
+        mat = new THREE.MeshBasicMaterial({ map: tx });
+      const f = this.add(new THREE.PlaneGeometry(0.104, 0.03), mat, { parent: regPlate, cast: false });
+      f.position.z = 0.0045;
+      let last = null;
+      this.labels.push({
+        mat,
+        draw: (s) => {
+          const liv = s.livery,
+            key = liv ? `${liv.name}|${liv.reg}|${liv.style}` : '';
+          if (key === last) return;
+          last = key;
+          q.fillStyle = '#12161a';
+          q.fillRect(0, 0, 256, 76);
+          q.strokeStyle = '#3e4b56';
+          q.lineWidth = 2;
+          q.strokeRect(2, 2, 252, 72);
+          q.textAlign = 'center';
+          q.fillStyle = liv?.style === 'lotus' ? '#d4aa5a' : '#58ccff';
+          q.font = '700 16px "Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
+          q.fillText((liv?.name || '').toUpperCase(), 128, 25);
+          q.fillStyle = '#f2f5f7';
+          q.font = '700 28px "B612 Mono", Consolas, monospace';
+          q.fillText(liv?.reg || '', 128, 58);
+          tx.needsUpdate = true;
+        },
+      });
+    }
     // cần càng
-    const gp = this.add(new THREE.BoxGeometry(0.13, 0.3, 0.012), M.dark, { parent: pn });
+    const gp = this.add(new THREE.BoxGeometry(0.13, 0.3, 0.012), M.dark, { parent: pn, cast: false });
     gp.position.set(0.245, 0.06, 0.002);
     this.gearLever = new THREE.Group();
     this.gearLever.position.set(0.272, 0.03, 0.01);
     pn.add(this.gearLever);
     this.add(new THREE.CylinderGeometry(0.006, 0.006, 0.075, 8).rotateX(Math.PI / 2).translate(0, 0, 0.038), M.metal, {
       parent: this.gearLever,
+      cast: false,
     });
     const gw = this.add(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 20).rotateZ(Math.PI / 2).translate(0, 0, 0.082), M.white, {
       parent: this.gearLever,
+      cast: false,
     });
     this.hit(gw, 'Càng đáp (G)', 'gear');
     this.gearLamp = [];
@@ -376,7 +500,7 @@ export class Cockpit {
       this.gearLamp.push(mat);
     }
     const ab = (x, t, v) => {
-      const o = this.add(new THREE.BoxGeometry(0.026, 0.02, 0.01), M.dark, { parent: pn });
+      const o = this.add(new THREE.BoxGeometry(0.026, 0.02, 0.01), M.dark, { parent: pn, cast: false });
       o.position.set(x, 0.15, 0.012);
       const [cv, q] = canvas(96, 72),
         tx = canvasTex(cv),
@@ -412,16 +536,76 @@ export class Cockpit {
     this.seats();
     this.sticks();
     // la bàn dự phòng + trụ giữa
-    this.box(0.07, 0.06, 0.07, 0, 1.47, 2.78, M.dark);
+    this.box(0.07, 0.06, 0.07, 0, 1.47, 2.78, M.dark, 0, undefined, false);
+    this.finalizeStatic();
+  }
+
+  /** Gộp các khối tĩnh dùng chung vật liệu và khóa ma trận để giảm draw call trong buồng lái. */
+  finalizeStatic() {
+    this.scene.updateMatrixWorld(true);
+    const dynamic = new Set([this.sun, this.sun.target]);
+    for (const root of [this.gearLever, ...this.levers, this.flapL, this.spdL, this.park, ...this.trim, ...this.stick]) {
+      root.traverse((c) => dynamic.add(c));
+    }
+    const protectedMeshes = new Set(this.hits);
+    const matList = Object.values(this.m);
+    const staticMats = new Set(matList);
+    const groups = new Map();
+    this.scene.traverse((o) => {
+      if (!o.isMesh || dynamic.has(o) || protectedMeshes.has(o) || o.children.length > 0 || !staticMats.has(o.material)) return;
+      const key = `${matList.indexOf(o.material)}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;
+      let list = groups.get(key);
+      if (!list) groups.set(key, (list = []));
+      list.push(o);
+    });
+    for (const meshes of groups.values()) {
+      if (meshes.length < 2) continue;
+      const first = meshes[0];
+      const allIndexed = meshes.every((m) => !!m.geometry.index);
+      const geos = meshes.map((m) => {
+        const g = allIndexed ? m.geometry.clone() : m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+        g.applyMatrix4(m.matrixWorld);
+        m.parent?.remove(m);
+        m.geometry.dispose();
+        return g;
+      });
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (merged) {
+        const batch = new THREE.Mesh(merged, first.material);
+        batch.castShadow = first.castShadow;
+        batch.receiveShadow = first.receiveShadow;
+        this.scene.add(batch);
+      }
+    }
+    this.scene.updateMatrixWorld(true);
+    this.scene.traverse((o) => {
+      if (o !== this.scene && !dynamic.has(o)) o.matrixAutoUpdate = false;
+    });
   }
 
   /** Màn hình phát sáng vẽ bằng canvas. */
-  screen(pw, ph, w, h, x, y, zs, rx, draw, every, parent = null, share = null) {
+  screen(pw, ph, w, h, x, y, zs, rx, draw, every, parent = null, share = null, key = null) {
     let s = share;
     if (!s) {
       const [c, g] = canvas(pw, ph),
-        t = canvasTex(c, { aniso: 8 });
-      s = { c, g, t, pw, ph, mat: new THREE.MeshBasicMaterial({ map: t }), draw, every, next: Math.random() * 0.1 };
+        t = canvasTex(c, { aniso: 4 });
+      s = {
+        c,
+        g,
+        t,
+        pw,
+        ph,
+        mat: new THREE.MeshBasicMaterial({ map: t }),
+        draw,
+        every,
+        key,
+        next: 0,
+        drawn: false,
+        force: false,
+        lastKey: null,
+      };
       this.screens.push(s);
     }
     const o = this.add(new THREE.PlaneGeometry(w, h), s.mat, { cast: false, parent: parent || this.scene });
@@ -501,6 +685,7 @@ export class Cockpit {
       top = this.add(
         new THREE.PlaneGeometry(0.5, 1.2),
         new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0 }),
+        { cast: false },
       );
     top.rotation.x = -Math.PI / 2;
     top.position.set(0, Y(0.1165), Z(3.42));
@@ -508,7 +693,7 @@ export class Cockpit {
     // MCDU
     let mcdu = null;
     for (const x of [-0.135, 0.135]) {
-      const b = this.box(0.16, 0.05, 0.2, x, 0.145, 2.93, M.dark, 0.42);
+      const b = this.box(0.16, 0.05, 0.2, x, 0.145, 2.93, M.dark, 0.42, undefined, false);
       mcdu = this.screen(
         256,
         200,
@@ -522,6 +707,7 @@ export class Cockpit {
           q.fillStyle = '#05070a';
           q.fillRect(0, 0, 256, 200);
           q.font = '15px monospace';
+          q.textAlign = 'left';
           const w = (a, X, yy, c2) => {
             q.fillStyle = c2;
             q.fillText(a, X, yy);
@@ -541,10 +727,17 @@ export class Cockpit {
           w('GREEN DOT', 100, 122, '#fff');
           w(Math.round(d.greenDot), 100, 140, '#1fe04a');
           w('VVTS / SGN', 6, 180, '#ff9d1c');
+          if (st.livery?.reg) {
+            q.textAlign = 'right';
+            w(st.livery.reg, 250, 180, '#22d9f0');
+            q.textAlign = 'left';
+          }
         },
-        1,
+        0.5,
         b,
         mcdu,
+        (st) =>
+          `${st.ap.runway?.name || ''}|${Math.round(st.ac.d.v1)}|${Math.round(st.ac.d.vr)}|${Math.round(st.ac.d.v2)}|${Math.round(st.ac.d.vapp)}|${(st.ac.mass / 1000).toFixed(1)}|${Math.round(st.ac.d.greenDot)}|${st.livery?.reg || ''}`,
       );
       const o = b.children.at(-1);
       o.position.set(0, 0.026, -0.045);
@@ -558,8 +751,7 @@ export class Cockpit {
             0.02 + Math.floor(i / 8) * 0.0165,
           ),
         );
-      const km = this.add(mergeGeometries(ks), M.white, { parent: b, cast: false });
-      km.material = new THREE.MeshStandardMaterial({ color: 0x5b6670 });
+      this.add(mergeGeometries(ks), M.keys, { parent: b, cast: false });
     }
     // cần ga
     this.levers = [];
@@ -588,7 +780,7 @@ export class Cockpit {
     this.park = pole(0, 3.955, M.red, 'Phanh tay (N)', 'park', 0.03);
     this.trim = [];
     for (const x of [-0.108, 0.108]) {
-      const o = this.add(new THREE.CylinderGeometry(0.1, 0.1, 0.018, 28).rotateZ(Math.PI / 2), M.dark);
+      const o = this.add(new THREE.CylinderGeometry(0.1, 0.1, 0.018, 28).rotateZ(Math.PI / 2), M.dark, { cast: false });
       o.position.set(x, Y(0.06), Z(3.2));
       this.add(new THREE.BoxGeometry(0.0195, 0.2, 0.006), M.white, { parent: o, cast: false });
       this.trim.push(o);
@@ -671,7 +863,7 @@ export class Cockpit {
       emissiveIntensity: 0,
       roughness: 0.7,
     });
-    const o = this.add(new THREE.PlaneGeometry(0.86, 1.0), this.ohMat);
+    const o = this.add(new THREE.PlaneGeometry(0.86, 1.0), this.ohMat, { cast: false });
     o.position.set(0, Y(1.6), Z(3.55));
     o.rotation.x = Math.PI / 2 + 0.17;
     this.box(0.92, 0.05, 1.06, 0, 1.635, 3.55, this.m.panel, 0.17);
@@ -684,9 +876,9 @@ export class Cockpit {
       this.box(0.48, 0.78, 0.12, x, 0.4, 3.98, M.seat, 0.16);
       this.box(0.28, 0.2, 0.1, x, 0.9, 4.07, M.fleece, 0.16);
       this.box(0.12, 0.5, 0.12, x, -0.33, 3.7, M.dark);
-      for (const k of [-1, 1]) this.box(0.05, 0.05, 0.34, x + k * 0.27, 0.22, 3.72, M.dark);
+      for (const k of [-1, 1]) this.box(0.05, 0.05, 0.34, x + k * 0.27, 0.22, 3.72, M.dark, 0, undefined, false);
     }
-    for (const x of [-0.53, 0.53]) for (const k of [-0.11, 0.11]) this.box(0.1, 0.18, 0.03, x + k, -0.32, 2.62, M.metal, -0.5);
+    for (const x of [-0.53, 0.53]) for (const k of [-0.11, 0.11]) this.box(0.1, 0.18, 0.03, x + k, -0.32, 2.62, M.metal, -0.5, undefined, false);
   }
 
   sticks() {
@@ -719,23 +911,49 @@ export class Cockpit {
     }
   }
 
-  /** st: { ac, ap, wind, msgs, ndRange }, lum: hệ số bù phơi sáng cho màn hình */
+  /** st: { ac, ap, wind, msgs, ndRange, livery }, lum: hệ số bù phơi sáng cho màn hình */
   update(st, dt, time, lum, night, visible) {
+    if (!visible) return;
     const { ac, ap } = st;
     for (const l of this.labels) {
       l.draw(st);
       l.mat.color.setScalar(lum * 0.5);
     }
+    const renderScreen = (s, keyVal) => {
+      s.g.setTransform(this.screenScale, 0, 0, this.screenScale, 0, 0);
+      s.draw(s.g, st);
+      s.t.needsUpdate = true;
+      s.drawn = true;
+      s.force = false;
+      s.next = time + s.every;
+      if (s.key) s.lastKey = keyVal !== undefined ? keyVal : s.key(st);
+    };
+    let best = null,
+      bestScore = -1,
+      bestKey;
     for (const s of this.screens) {
       s.mat.color.setScalar(lum * 0.92);
-      if (visible && time >= s.next) {
-        s.next = time + s.every;
-        s.g.setTransform(this.screenScale, 0, 0, this.screenScale, 0, 0);
-        s.draw(s.g, st);
-        s.t.needsUpdate = true;
+      if (!s.drawn || s.force) {
+        renderScreen(s);
+        continue;
+      }
+      if (time < s.next) continue;
+      let keyVal;
+      if (s.key) {
+        keyVal = s.key(st);
+        if (keyVal === s.lastKey) {
+          s.next = time + s.every;
+          continue;
+        }
+      }
+      const score = time - s.next + (s.key ? 1 : 0);
+      if (score > bestScore) {
+        best = s;
+        bestScore = score;
+        bestKey = keyVal;
       }
     }
-    if (!visible) return;
+    if (best) renderScreen(best, bestKey);
     const blink = time % 0.6 < 0.35;
     this.warn[0].color.setScalar(st.master === 2 && blink ? lum * 1.6 : 0.03);
     this.warn[1].color.setScalar(st.master === 1 ? lum * 1.4 : 0.03);

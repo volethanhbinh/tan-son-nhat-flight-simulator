@@ -156,7 +156,7 @@ export class Replay {
     g.jolt = 0;
     // cho giảm xóc, độ uốn cánh về đúng vị trí ngay cả khi đang dừng hình
     g.model.update(g.ac, 1, g.time, g.lights, 800, U.uNight.value);
-    for (const s of g.ckpt.screens) s.next = 0; // vẽ lại đồng hồ theo thời điểm mới
+    g.ckpt.invalidateScreens(); // vẽ lại đồng hồ theo thời điểm mới
     this.shot = null;
     this.direct();
   }

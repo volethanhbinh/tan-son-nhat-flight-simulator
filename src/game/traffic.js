@@ -12,7 +12,7 @@ const V = 70,
 export class Traffic {
   constructor() {
     this.group = new THREE.Group();
-    for (const { geo, mat } of parkedParts('green')) {
+    for (const { geo, mat } of parkedParts('main')) {
       const m = new THREE.Mesh(geo, mat);
       m.castShadow = true;
       this.group.add(m);

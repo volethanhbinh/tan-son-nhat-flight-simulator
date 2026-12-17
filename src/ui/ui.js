@@ -189,6 +189,8 @@ export class UI {
     const o = this.g.opt;
     for (const b of $('missions').children) b.setAttribute('aria-checked', String(b.dataset.v === o.mission));
     for (const f of this.segs) f();
+    const liv = LIVERIES[o.livery] || LIVERIES.hcmut;
+    $('liveryVal').textContent = `${liv.callsign} · ${liv.reg}`;
     $('optHour').value = o.hour;
     $('optWind').value = o.wind;
     $('optWdir').value = o.wdir;
@@ -244,6 +246,7 @@ export class UI {
           g.canvas.focus();
         };
       }
+    let lastPick = 0;
     addEventListener('pointermove', (e) => {
       if (g.state !== 'fly' || g.view !== 'cockpit' || e.target !== g.canvas || e.buttons) {
         if (!this.tipHidden) {
@@ -253,6 +256,9 @@ export class UI {
         }
         return;
       }
+      const now = performance.now();
+      if (now - lastPick < 32) return;
+      lastPick = now;
       const h = g.pick(e);
       $('tip').hidden = this.tipHidden = !h;
       g.canvas.style.cursor = h ? 'pointer' : '';
@@ -475,7 +481,8 @@ export class UI {
     s.textContent = ' /100' + (r.record ? '  kỷ lục mới' : '');
     g.append(s);
     $('rTitle').textContent = r.title;
-    $('rText').textContent = `${r.text} Đường băng ${r.rw}.`;
+    const flt = r.callsign ? `${r.callsign}${r.reg ? ` (${r.reg})` : ''} · ` : '';
+    $('rText').textContent = `${r.text} ${flt}Đường băng ${r.rw}.`;
     $('rTable').replaceChildren(
       ...r.items.map((i) => {
         const tr = document.createElement('tr'),

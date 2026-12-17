@@ -2,12 +2,14 @@ import { canvas, canvasTex } from '../gfx/textures.js';
 import { rng } from '../gfx/noise.js';
 
 // style 'hcmut': thân trắng ngọc, logo 3 khối BK TP.HCM, chữ vector HCMUT, sóng xanh 3 tầng.
-// style 'lotus': thân xanh, sen vàng. style 'sweep': thân trắng, dải màu quét lên đuôi.
+// style 'lotus': thân xanh, sen vàng.
 export const LIVERIES = {
   hcmut: {
     style: 'hcmut',
     label: 'HCMUT',
     name: 'HCMUT',
+    callsign: 'HCMUT 23',
+    callsignSpeech: 'H C M U T two three',
     body: '#f6f9fe',
     navy: '#082570',
     royal: '#0a38a2',
@@ -26,54 +28,14 @@ export const LIVERIES = {
     style: 'lotus',
     label: 'Phương Nam',
     name: 'Phương Nam Air',
+    callsign: 'Phương Nam 320',
+    callsignSpeech: 'Phuong Nam three two zero',
     body: '#0a5b78',
     gold: '#c89c54',
     belly: '#e6dfcf',
     engine: '#0a5b78',
     line: '#eef2f3',
     reg: 'VN-A320',
-  },
-  blue: {
-    style: 'sweep',
-    label: 'Biển Xanh',
-    name: 'BIỂN XANH',
-    sub: 'AIRWAYS',
-    a: '#0d63a8',
-    b: '#36b3d6',
-    c: '#0a2c4d',
-    body: '#f2f5f7',
-    belly: '#b9c3cc',
-    engine: '#0d63a8',
-    line: '#28303a',
-    reg: 'VN-A681',
-  },
-  green: {
-    style: 'sweep',
-    label: 'Đồng Bằng',
-    name: 'ĐỒNG BẰNG',
-    sub: 'AIRLINES',
-    a: '#2c7d46',
-    b: '#b7cf3c',
-    c: '#173d29',
-    body: '#f5f5f1',
-    belly: '#cbd0c8',
-    engine: '#f0f0ec',
-    line: '#28303a',
-    reg: 'VN-A572',
-  },
-  gold: {
-    style: 'sweep',
-    label: 'Sơn Ca',
-    name: 'SƠN CA',
-    sub: 'CARGO',
-    a: '#7b1d3a',
-    b: '#d9a441',
-    c: '#3b0f20',
-    body: '#f6f4ef',
-    belly: '#c8c4bd',
-    engine: '#7b1d3a',
-    line: '#28303a',
-    reg: 'VN-A333',
   },
 };
 
@@ -391,7 +353,7 @@ export function fuselageTexture(L, prof, W = 4096) {
     px = W / FUS_LEN, // px mỗi mét theo chiều dọc
     pv = H / (2 * Math.PI * 2.02), // px mỗi mét theo chu vi
     r = rng(3),
-    gloss = L.style === 'lotus' ? 56 : L.style === 'hcmut' ? 66 : 74;
+    gloss = L.style === 'lotus' ? 56 : 66;
   rg.scale(0.5, 0.5);
   const X = (s) => s * px;
   // góc từ đỉnh (rad) tại trạm s, độ cao y (so với trục)
@@ -503,25 +465,6 @@ export function fuselageTexture(L, prof, W = 4096) {
       g.moveTo(X(1.25), V(side, 0));
       g.lineTo(X(1.25), V(side, Math.PI));
       g.stroke();
-    } else {
-      below(side, (s) => (s < 27 ? -0.78 : -0.78 + (s - 27) * 0.16), 0.4, FUS_LEN, L.belly);
-      const sweep = (s0, k, col, w) => {
-        const p = [],
-          q = [];
-        for (let s = s0; s <= FUS_LEN + 0.2; s += 0.25) {
-          const t = (s - s0) / (FUS_LEN - s0),
-            y = -1.7 + Math.pow(t, k) * 4.9;
-          p.push([s, ang(s, y)]);
-          q.push([s, ang(s, y - w - t * 2.2)]);
-        }
-        poly(side, [...p, ...q.reverse()], col);
-      };
-      sweep(20.5, 1.55, L.b, 0.5);
-      sweep(22, 1.7, L.a, 1.1);
-      sweep(24.8, 1.9, L.c, 5);
-      const pin = [];
-      for (let s = 1; s < 25; s += 0.5) pin.push([s, ang(s, -0.72)]);
-      poly(side, [...pin, ...pin.map(([s]) => [s, ang(s, -0.8)]).reverse()], L.a);
     }
   }
   // đường ghép tấm
@@ -677,19 +620,6 @@ export function fuselageTexture(L, prof, W = 4096) {
       });
       place(L.reg, side < 0 ? sReg + flagW + regGap : sReg, 1.0, regSize, '700', L.navy);
       place('AIRBUS A320', 2.8, -0.44, 0.24, '700', L.logoDark);
-    } else {
-      const size = 1.2,
-        w1 = wid(L.name, size, '800'),
-        w2 = wid(L.sub, size, '400');
-      if (side < 0) {
-        place(L.name, 7, 0.95, size, '800', L.c);
-        place(L.sub, 7 + w1 + 0.36, 0.95, size, '400', L.a);
-      } else {
-        place(L.sub, 7, 0.95, size, '400', L.a);
-        place(L.name, 7 + w2 + 0.36, 0.95, size, '800', L.c);
-      }
-      place(L.reg, 28.2, 1.0, 0.5, '700', L.c);
-      place('AIRBUS A320', 3.0, -0.48, 0.24, '600', '#3a4652');
     }
   }
   const map = canvasTex(c, { aniso: 16 }),
@@ -812,18 +742,6 @@ export function finTexture(L, side = -1) {
     g.moveTo(...P(finAt(1.9).le + finAt(1.9).c * 0.715, 1.9));
     g.lineTo(...P(finAt(7.85).le + finAt(7.85).c * 0.715, 7.85));
     g.stroke();
-  } else {
-    // thiết kế gốc theo dây cung, kéo từng hàng vào đúng hình đuôi
-    const src = sunFin(L),
-      S = src.width;
-    g.fillStyle = L.c;
-    g.fillRect(0, 0, W, H);
-    for (let j = 0; j < H; j++) {
-      const y = y0 + (H - j) / k,
-        f = finAt(y),
-        v = Math.max(0, Math.min(S - 1, (1 - (y - FIN.y0) / (FIN.y1 - FIN.y0)) * S));
-      g.drawImage(src, 0, v, S, 1, (f.le - s0) * k, j, f.c * k + 3, 1.5);
-    }
   }
   return canvasTex(c, { aniso: 8 });
 }
@@ -844,41 +762,6 @@ function flag(g, x, y, w) {
     g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * q, cy + Math.sin(a) * q);
   }
   g.fill();
-}
-
-/** Mặt trời mọc trên sóng, dùng cho các hãng đỗ ở sân. */
-function sunFin(L) {
-  const S = 1024,
-    [c, g] = canvas(S);
-  g.fillStyle = L.c;
-  g.fillRect(0, 0, S, S);
-  const gr = g.createLinearGradient(0, S, S, 0);
-  gr.addColorStop(0, L.c);
-  gr.addColorStop(0.45, L.a);
-  gr.addColorStop(1, L.b);
-  g.fillStyle = gr;
-  g.beginPath();
-  g.moveTo(0, S);
-  g.bezierCurveTo(S * 0.3, S * 0.75, S * 0.2, S * 0.3, S * 0.5, 0);
-  g.lineTo(S, 0);
-  g.lineTo(S, S * 0.62);
-  g.bezierCurveTo(S * 0.7, S * 0.9, S * 0.4, S * 0.8, 0, S);
-  g.fill();
-  g.fillStyle = '#fff';
-  g.beginPath();
-  g.ellipse(S * 0.56, S * 0.42, S * 0.19, S * 0.118, 0, 0, 7);
-  g.fill();
-  g.strokeStyle = '#fff';
-  g.lineWidth = S * 0.022;
-  g.lineCap = 'round';
-  for (let i = 0; i < 3; i++) {
-    g.beginPath();
-    const y = S * (0.62 + i * 0.055);
-    g.moveTo(S * (0.36 + i * 0.03), y);
-    g.bezierCurveTo(S * 0.48, y - S * 0.06, S * 0.6, y + S * 0.06, S * (0.8 - i * 0.04), y - S * 0.03);
-    g.stroke();
-  }
-  return c;
 }
 
 // ---------- Các phần còn lại ----------

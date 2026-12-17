@@ -1367,7 +1367,7 @@ export function parkedParts(liv) {
 /** Đặt máy bay đỗ vào các bến. stands: [{x,z,hdg}] */
 export function parkedAircraft(stands) {
   const g = new THREE.Group(),
-    kinds = ['blue', 'green', 'main', 'gold'],
+    kinds = ['hcmut', 'main'],
     m4 = new THREE.Matrix4(),
     q = new THREE.Quaternion(),
     up = new THREE.Vector3(0, 1, 0),
