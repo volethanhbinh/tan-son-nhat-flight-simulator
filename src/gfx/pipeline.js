@@ -367,6 +367,11 @@ export class Pipeline {
     this.rtCloud = this.hist = this.mip = this.mipUp = null;
   }
 
+  /** Gốc toạ độ vừa được dời: khung hình trước vẫn dùng được để làm mịn mây. */
+  onShift({ dx, dy, dz }) {
+    this.vp.multiply(new THREE.Matrix4().makeTranslation(-dx, -dy, -dz));
+  }
+
   /** inside = { scene, camera } vẽ đè sau khi ghép mây (buồng lái). */
   render(scene, camera, inside, opt) {
     const r = this.r;

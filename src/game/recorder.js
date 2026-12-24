@@ -115,6 +115,15 @@ export class Recorder {
     };
   }
 
+  /** Gốc toạ độ vừa được dời: tịnh tiến cả đoạn đã ghi để phim không bị gãy. */
+  onShift({ dx, dy, dz }) {
+    for (let i = 0, n = Math.min(this.count, this.cap); i < n; i++) {
+      this.buf[i * STRIDE] += dx;
+      this.buf[i * STRIDE + 1] += dy;
+      this.buf[i * STRIDE + 2] += dz;
+    }
+  }
+
   /** type: 'contact' | 'say' | 'crash'. at: thời điểm xảy ra. */
   event(type, data = {}, at = this.t) {
     if (!this.frozen) this.events.push({ type, at, ...data });

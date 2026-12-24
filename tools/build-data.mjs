@@ -1,13 +1,15 @@
-// Chuyển dữ liệu gốc trong .cache/ thành file gọn cho game: public/data/{airport.json, city.binz, sat_*.jpg}
+// Chuyển dữ liệu gốc trong .cache/<ICAO>/ thành file gọn cho game: public/data/<ICAO>/{airport.json, city.binz, sat_*.jpg}
+// Cách dùng: node tools/build-data.mjs [ICAO] [thư mục ra]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import jpeg from 'jpeg-js';
 import { ShapeUtils, Vector2 } from 'three';
-import { toLocal, onRunway, RUNWAYS } from '../src/world/runways.js';
+import { site, CACHE as C, OUT } from './site.mjs';
 
-const C = path.resolve('.cache'),
-  OUT = path.resolve('public/data');
+const RUNWAYS = site.runways,
+  toLocal = (lat, lon) => site.frame.toLocal(lat, lon),
+  onRunway = (x, z, m) => site.onRunway(x, z, m);
 fs.mkdirSync(OUT, { recursive: true });
 const load = (n) =>
   fs.existsSync(path.join(C, n + '.json'))
@@ -348,10 +350,8 @@ const num = (s) => {
   const v = parseFloat(String(s ?? '').replace(',', '.'));
   return Number.isFinite(v) ? v : 0;
 };
-const marks = [
-  [10.795, 106.7219, 70],
-  [10.7717, 106.7043, 50],
-].map(([a, b, r]) => ({ ...toLocal(a, b), r })); // dựng riêng: Landmark 81, Bitexco
+// các toà nhà dựng riêng: bỏ nhà bản đồ nằm trong bán kính radius
+const marks = (site.rec.landmarks || []).map((l) => ({ ...toLocal(l.lat, l.lon), r: l.radius || 50 }));
 const bld = [],
   bseen = new Set(),
   skip = new Set(

@@ -1,9 +1,10 @@
 // Tải dữ liệu bản đồ gốc (OpenStreetMap qua Overpass, ảnh vệ tinh Sentinel-2 cloudless 2016 của EOX)
-// vào thư mục .cache/. Chỉ cần chạy lại khi muốn cập nhật bản đồ.
+// vào thư mục .cache/<ICAO>/. Chỉ cần chạy lại khi muốn cập nhật bản đồ.
+// Cách dùng: node tools/fetch-data.mjs [ICAO]. Vùng tải của mỗi sân bay nằm trong tools/areas.json (nam,tây,bắc,đông).
 import fs from 'node:fs';
 import path from 'node:path';
+import { site, area, CACHE as OUT } from './site.mjs';
 
-const OUT = path.resolve('.cache');
 fs.mkdirSync(OUT, { recursive: true });
 const UA = 'flight-sim-data-tool/1.0';
 const MIRRORS = ['https://overpass-api.de/api/interpreter'];
@@ -62,25 +63,20 @@ async function image(name, [w, s, e, n], width, height) {
   throw new Error('Không tải được ' + name);
 }
 
-// Ảnh vệ tinh: hệ toạ độ cục bộ tâm ARP (10.8185N 106.6520E), vuông theo mét.
-const LAT0 = 10.8185,
-  LON0 = 106.652;
-const kx = 111320 * Math.cos((LAT0 * Math.PI) / 180),
-  ky = 110600;
+// Ảnh vệ tinh: hệ toạ độ quanh điểm quy chiếu sân bay, vuông theo mét.
+const { lat0: LAT0, lon0: LON0, kx, kz: ky } = site.frame;
 const box = (half) => [LON0 - half / kx, LAT0 - half / ky, LON0 + half / kx, LAT0 + half / ky];
 await image('sat_near', box(20480), 4096, 4096);
 await image('sat_far', box(102400), 4096, 4096);
 
-const A = '10.790,106.610,10.845,106.700';
+const A = area.airport,
+  AB = area.airportBuildings;
 await overpass(
   'airport',
-  `(nwr["aeroway"](${A});nwr["building"](10.805,106.630,10.832,106.678);way["highway"="service"](10.805,106.630,10.832,106.678););out geom;`,
+  `(nwr["aeroway"](${A});nwr["building"](${AB});way["highway"="service"](${AB}););out geom;`,
 );
 const HW = '["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street)(_link)?$"]';
-const S = 10.73,
-  N = 10.91,
-  W = 106.56,
-  E = 106.77;
+const { s: S, n: N, w: W, e: E } = area.city;
 const K = 2;
 for (let i = 0; i < K; i++)
   for (let j = 0; j < K; j++) {
@@ -93,9 +89,9 @@ for (let i = 0; i < K; i++)
       `(way["building"](${b});relation["building"]["height"](${b});relation["building"]["building:levels"](${b}););out tags geom qt;`,
     );
   }
-await overpass('roads_wide', `way["highway"~"^(motorway|trunk|primary)(_link)?$"](10.60,106.42,11.04,106.98);out tags geom qt;`);
+await overpass('roads_wide', `way["highway"~"^(motorway|trunk|primary)(_link)?$"](${area.roadsWide});out tags geom qt;`);
 await overpass(
   'water',
-  `(way["natural"="water"](10.60,106.45,11.02,106.95);relation["natural"="water"](10.60,106.45,11.02,106.95);way["waterway"="riverbank"](10.60,106.45,11.02,106.95););out geom;`,
+  `(way["natural"="water"](${area.water});relation["natural"="water"](${area.water});way["waterway"="riverbank"](${area.water}););out geom;`,
 );
 console.log(failed.length ? 'CÒN THIẾU: ' + failed.join(', ') + ' (chạy lại lệnh này để tải tiếp)' : 'Xong.');

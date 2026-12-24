@@ -1,0 +1,78 @@
+{
+  "icao": "ZZZZ",
+  "iata": "ZZZ",
+  "name": "Sân bay thử",
+  "city": "vùng thử nghiệm",
+  "lat": 12.4,
+  "lon": 108.3,
+  "elev": 620,
+  "dataUrl": "/tests/fixtures/ZZZZ/",
+  "runways": [
+    {
+      "names": [
+        "03",
+        "21"
+      ],
+      "ends": [
+        [
+          12.3890377,
+          108.2935616
+        ],
+        [
+          12.4109623,
+          108.3064384
+        ]
+      ],
+      "width": 45,
+      "displaced": [
+        0,
+        0
+      ],
+      "als": [
+        "none",
+        "full"
+      ],
+      "gsOffset": [
+        300,
+        300
+      ],
+      "gsSide": [
+        -1,
+        1
+      ]
+    }
+  ],
+  "defaultRunway": "03",
+  "points": [
+    {
+      "n": "ZZV",
+      "name": "Đài VOR thử",
+      "kind": "vor",
+      "lat": 12.405,
+      "lon": 108.31
+    },
+    {
+      "n": "ZEBRA",
+      "kind": "fix",
+      "lat": 12.55,
+      "lon": 108.42
+    }
+  ],
+  "terminals": {
+    "T1": {
+      "h": 12,
+      "sign": "SÂN BAY THỬ",
+      "signWidth": 48
+    }
+  },
+  "scenery": {
+    "city": false,
+    "sat": false
+  },
+  "sources": {
+    "all": "Sân bay giả, chỉ dùng để kiểm thử, không có ngoài đời"
+  },
+  "simulated": [
+    "Toàn bộ"
+  ]
+}

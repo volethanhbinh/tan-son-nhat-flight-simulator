@@ -55,9 +55,15 @@ export class Engine {
 }
 
 export class Aircraft {
-  /** env: { wind, paved(x,z) -> bool, obstacle(x,z) -> chiều cao m, wet: 0..1 } */
+  /**
+   * env: { wind, paved(x,z) -> bool, obstacle(x,z) -> chiều cao so với mặt đất (m), wet: 0..1,
+   *        elev: độ cao MSL của mặt phẳng y = 0 (m), ground(x,z) -> cao độ y của mặt đất }
+   */
   constructor(env) {
     this.env = env;
+    env.elev ??= FIELD_ELEV;
+    env.ground ??= () => 0;
+    this.groundY = 0; // cao độ y của mặt đất ngay dưới máy bay
     this.pos = new Vector3();
     this.vel = new Vector3();
     this.quat = new Quaternion();
@@ -121,7 +127,7 @@ export class Aircraft {
     this.computeDerived();
   }
 
-  /** Đặt máy bay: hdg độ, ias knot, agl = cao độ trọng tâm (m). */
+  /** Đặt máy bay: hdg độ, ias knot, agl = độ cao trọng tâm so với mặt đất (m). */
   place({ x, z, agl = 3.38, hdg, ias = 0, gamma = 0, flaps = 0, gear = true, fuel = 7000, payload = 14500, lever = 0 }) {
     this.fuel = fuel;
     this.payload = payload;
@@ -136,10 +142,10 @@ export class Aircraft {
     this.parkBrake = false;
     this.autobrake = 0;
     Object.assign(this.input, { pitch: 0, roll: 0, yaw: 0, brake: 0 });
-    this.pos.set(x, agl, z);
+    this.pos.set(x, this.env.ground(x, z) + agl, z);
     this.vel.set(0, 0, 0);
     this.omega.set(0, 0, 0);
-    const air = isa(agl + FIELD_ELEV);
+    const air = isa(this.pos.y + this.env.elev);
     const tas = (ias * KT) / Math.sqrt(air.rho / 1.225);
     this.resetState();
     const conf = this.confTarget(flaps, ias);
@@ -187,7 +193,8 @@ export class Aircraft {
   /** Các thông số dẫn xuất dùng chung cho đồng hồ, FBW và autopilot. */
   computeDerived() {
     const d = this.d || (this.d = {});
-    const air = isa(this.pos.y + FIELD_ELEV);
+    this.groundY = this.env.ground(this.pos.x, this.pos.z);
+    const air = isa(this.pos.y + this.env.elev);
     _v.copy(this.vel).sub(this.env.wind.vec);
     if (this.onGround && this.vel.lengthSq() < 1) _v.copy(this.vel);
     const vb = _v.applyQuaternion(_q.copy(this.quat).conjugate());
@@ -209,9 +216,10 @@ export class Aircraft {
     d.gamma = V > 8 ? Math.atan2(this.vel.y, Math.max(d.gs, 1)) : 0;
     d.vs = this.vel.y;
     // Độ cao radio: khoảng cách từ bánh chính tới đất
-    d.ra = this.pos.y + _r.copy(this.gear[1].p).setX(0).applyQuaternion(this.quat).y;
+    d.wheelY = this.pos.y + _r.copy(this.gear[1].p).setX(0).applyQuaternion(this.quat).y;
+    d.ra = d.wheelY - this.groundY;
     d.raFt = d.ra / FT;
-    d.alt = (this.pos.y - 3.4 + FIELD_ELEV) / FT;
+    d.alt = (this.pos.y - 3.4 + this.env.elev) / FT;
     d.p = -this.omega.z;
     d.q = this.omega.x;
     d.r = -this.omega.y;
@@ -389,7 +397,7 @@ export class Aircraft {
 
   step(dt) {
     if (this.crashed) return;
-    this.env.wind.update(dt, this.pos.y, this.d.tas);
+    this.env.wind.update(dt, this.pos.y - this.env.ground(this.pos.x, this.pos.z), this.d.tas);
     this.computeDerived();
     const d = this.d,
       s = this.surf;
@@ -416,7 +424,7 @@ export class Aircraft {
     if (alpha > aS) CL *= Math.max(0.35, 1 - (alpha - aS) * 3.2);
     CL = Math.max(CL, -0.9);
     CL -= s.spoiler * (this.onGround ? 0.85 : 0.32) * clamp(CL, 0, 1.5);
-    const ge = ((16 * Math.max(this.pos.y - 0.6, 0.5)) / A320.b) ** 2;
+    const ge = ((16 * Math.max(this.pos.y - this.groundY - 0.6, 0.5)) / A320.b) ** 2;
     const geK = ge / (1 + ge); // hiệu ứng mặt đất
     CL *= 1 + 0.07 * (1 - geK);
     let CD =
@@ -466,7 +474,7 @@ export class Aircraft {
         continue;
       }
       _r.copy(g.p).applyQuaternion(this.quat);
-      const y = this.pos.y + _r.y;
+      const y = this.pos.y + _r.y - this.env.ground(this.pos.x + _r.x, this.pos.z + _r.z);
       if (y >= 0) {
         g.comp = Math.max(0, g.comp - dt * 1.5);
         g.spin *= 1 - 0.1 * dt;
@@ -536,7 +544,7 @@ export class Aircraft {
     this.scraping = 0;
     for (const h of this.hard) {
       _r.copy(h.p).applyQuaternion(this.quat);
-      const y = this.pos.y + _r.y;
+      const y = this.pos.y + _r.y - this.env.ground(this.pos.x + _r.x, this.pos.z + _r.z);
       if (y >= 0) continue;
       _w.copy(this.omega).cross(h.p).applyQuaternion(this.quat).add(this.vel);
       const gearUp = this.gearPos < 0.98;
@@ -605,9 +613,10 @@ export class Aircraft {
     }
 
     // ---- Va chạm nhà cửa ----
-    if (this.pos.y < 480) {
+    const agl = this.pos.y - this.groundY;
+    if (agl < 480) {
       const ob = this.env.obstacle(this.pos.x, this.pos.z);
-      if (ob > 0 && this.pos.y - 2.5 < ob) this.crash(ob > 120 ? 'Máy bay va vào nhà cao tầng' : 'Máy bay rơi xuống khu dân cư');
+      if (ob > 0 && agl - 2.5 < ob) this.crash(ob > 120 ? 'Máy bay va vào nhà cao tầng' : 'Máy bay rơi xuống khu dân cư');
     }
     if (!Number.isFinite(this.pos.x + this.quat.w)) this.crash('Lỗi tính toán vật lý');
   }

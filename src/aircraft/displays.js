@@ -1,5 +1,4 @@
 import { DEG, RAD, KT, FT, FPM, NM, clamp, wrap360, wrapPi } from '../sim/units.js';
-import { RUNWAYS, toLocal } from '../world/runways.js';
 
 // Vẽ các màn hình buồng lái A320 bằng canvas 2D, khung toạ độ 512 x 512.
 const C = {
@@ -474,22 +473,15 @@ export function drawPFD(g, ac, ap) {
   }
 }
 
-const VOR = toLocal(10.8164, 106.646);
-export const WAYPOINTS = [
-  { n: 'LANHI', ...toLocal(10.98, 106.98) },
-  { n: 'SAPEN', ...toLocal(10.62, 106.3) },
-  { n: 'BITEXCO', ...toLocal(10.7717, 106.7043), lm: 1 },
-  { n: 'LM81', ...toLocal(10.795, 106.7219), lm: 1 },
-  { n: 'TSN', ...VOR, vor: 1 },
-];
-/** Navigation Display chế độ ARC. */
+/** Navigation Display chế độ ARC. Đường băng và điểm mốc lấy theo sân bay của đường băng đang chọn. */
 export function drawND(g, ac, ap, wind, range = 10) {
   const d = ac.d,
     W = 512,
     cx = 256,
     cy = 400,
     R = 310,
-    px = R / (range * NM);
+    px = R / (range * NM),
+    site = ap.runway?.airport;
   g.fillStyle = '#05070a';
   g.fillRect(0, 0, W, W);
   g.save();
@@ -510,7 +502,7 @@ export function drawND(g, ac, ap, wind, range = 10) {
   g.rotate(-d.psi);
   const P = (x, z) => [(x - ac.pos.x) * px, (z - ac.pos.z) * px];
   // đường băng
-  for (const r of RUNWAYS) {
+  for (const r of site?.runways || []) {
     const a = P(r.a.x, r.a.z),
       b = P(r.b.x, r.b.z);
     g.strokeStyle = C.white;
@@ -554,14 +546,14 @@ export function drawND(g, ac, ap, wind, range = 10) {
     g.arc(c[0], c[1], 7, 0, 7);
     g.stroke();
   }
-  for (const w of WAYPOINTS) {
+  for (const w of site?.points || []) {
     const c = P(w.x, w.z);
     g.save();
     g.translate(...c);
     g.rotate(d.psi);
-    g.strokeStyle = w.lm ? C.amber : w.vor ? C.mag : C.mag;
+    g.strokeStyle = w.kind === 'lm' ? C.amber : C.mag;
     g.lineWidth = 2;
-    if (w.vor) {
+    if (w.kind === 'vor') {
       g.beginPath();
       g.arc(0, 0, 6, 0, 7);
       g.stroke();
@@ -637,16 +629,18 @@ export function drawND(g, ac, ap, wind, range = 10) {
   if (rw) {
     const ds = Math.hypot(ac.pos.x - rw.thr.x, ac.pos.z - rw.thr.z) / NM,
       br = wrap360(Math.atan2(rw.thr.x - ac.pos.x, -(rw.thr.z - ac.pos.z)) * RAD);
-    text(g, 'VVTS' + rw.name, 500, 20, C.white, 'right', 20);
+    text(g, (site?.icao || '') + rw.name, 500, 20, C.white, 'right', 20);
     text(g, pad(br, 3) + '°', 500, 44, C.green, 'right', 19);
     text(g, ds.toFixed(1), 466, 67, C.green, 'right', 20);
     text(g, 'NM', 500, 67, C.cyan, 'right', 15);
     const eta = d.gs > 20 ? (ds * NM) / d.gs / 60 : 0;
     if (eta) text(g, `${Math.floor(eta)}'${pad((eta % 1) * 60, 2)}"`, 500, 90, C.green, 'right', 17);
   }
+  const vor = site?.vor;
+  if (!vor) return;
   text(g, 'VOR1', 12, 468, C.white, 'left', 16);
-  text(g, 'TSN', 12, 489, C.white, 'left', 17);
-  text(g, (Math.hypot(ac.pos.x - VOR.x, ac.pos.z - VOR.z) / NM).toFixed(1) + ' NM', 58, 489, C.green, 'left', 17);
+  text(g, vor.n, 12, 489, C.white, 'left', 17);
+  text(g, (Math.hypot(ac.pos.x - vor.x, ac.pos.z - vor.z) / NM).toFixed(1) + ' NM', 58, 489, C.green, 'left', 17);
 }
 
 function gauge(g, x, y, r, v, max, red, lab, col = C.green, fmt = (q) => q.toFixed(1), cmd = null) {

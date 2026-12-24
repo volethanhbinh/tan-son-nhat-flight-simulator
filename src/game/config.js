@@ -61,7 +61,7 @@ export const MISSIONS = [
   { id: 'takeoff', name: 'Cất cánh', desc: 'Đứng đầu đường băng, động cơ đã nổ. Có huấn luyện viên kèm từng bước.' },
   { id: 'landing', name: 'Hạ cánh', desc: 'Cách đường băng 8 dặm, tự tay đưa máy bay xuống rồi nhận điểm.' },
   { id: 'taxi', name: 'Từ bến đỗ', desc: 'Đẩy lùi khỏi nhà ga, lăn ra đường băng rồi cất cánh.' },
-  { id: 'free', name: 'Ngắm Sài Gòn', desc: 'Bắt đầu trên trời, bay quanh Landmark 81 và trung tâm thành phố.' },
+  { id: 'free' }, // tên và mô tả lấy từ hồ sơ sân bay (scenic)
   {
     id: 'storm',
     name: 'Thử thách đêm mưa',
@@ -69,6 +69,10 @@ export const MISSIONS = [
     set: { weather: 'storm', hour: 20.5, wind: 20, wdir: 320 },
   },
 ];
+
+/** Các bài bay của một sân bay. */
+export const missionsAt = (site) =>
+  MISSIONS.map((m) => (m.id === 'free' ? { ...m, name: site.scenic.name, desc: site.scenic.desc } : m));
 
 export const KEYS = [
   [

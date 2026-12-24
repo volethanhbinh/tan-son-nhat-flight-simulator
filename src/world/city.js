@@ -2,9 +2,23 @@ import * as THREE from 'three';
 import { patch } from '../gfx/atmosphere.js';
 import { makeTreeTexture } from '../gfx/textures.js';
 import { rng } from '../gfx/noise.js';
-import { toLocal } from './runways.js';
 
 const TYPES = { Uint8Array, Int16Array, Uint16Array, Uint32Array, Float32Array };
+
+/** Thành phố rỗng, cho sân bay chưa có dữ liệu nhà cửa. */
+export const emptyCity = () => ({
+  meta: { chunk: 640, bldChunks: [], houseChunks: [], treeChunks: [] },
+  roadHead: new Uint8Array(),
+  roadPts: new Int16Array(),
+  bldHead: new Uint16Array(),
+  bldPts: new Int16Array(),
+  housePos: new Int16Array(),
+  houseDim: new Uint8Array(),
+  treePos: new Int16Array(),
+  treeH: new Uint8Array(),
+  waterPts: new Float32Array(),
+  waterIdx: new Uint32Array(),
+});
 
 /** Tải và giải nén dữ liệu thành phố. */
 export async function loadCity(url, onProgress) {
@@ -47,7 +61,7 @@ const FACADE_COLOR = /* glsl */ `
   if(vN.y>.5){
     vec3 rc = kind>1.5&&kind<2.5 ? (hh(s*7.)<.45?vec3(.42,.44,.45):hh(s*7.)<.75?vec3(.12,.24,.40):vec3(.35,.17,.12)) : roofPal(hh(s*13.));
     if(bh>32.) rc = vec3(.32,.32,.31)*(.7+.5*hh(s*3.));
-    vec4 n = texture2D(uDetail,vWPos.xz/13.);
+    vec4 n = texture2D(uDetail,lXZ/13.);
     rc *= .66+.5*n.g+.22*(n.r-.5)*exp(-dist/900.);
     #ifdef HOUSES
     float ed = abs(fract(ux/4.6)-.5)*2.; rc *= 1.-.45*smoothstep(.9,1.,ed)*(1.-smoothstep(.1,.5,fwidth(ux)*.2));
@@ -480,14 +494,20 @@ function treeGeometry() {
   return g;
 }
 
-/** Landmark 81 và Bitexco dựng riêng. */
+/** Các toà nhà dựng riêng, đặt theo mục landmarks trong hồ sơ sân bay. */
 function landmarks(world, mat) {
   const g = new THREE.Group(),
     steel = patch(new THREE.MeshStandardMaterial({ color: 0xb8c0c8, metalness: 0.7, roughness: 0.35 }));
-  // Landmark 81: bó các ống vuông cao dần vào giữa
-  {
-    const { x, z } = toLocal(10.795, 106.7219),
-      bb = new BuildingBuilder(),
+  for (const l of world.site.rec.landmarks || []) {
+    const { x, z } = world.local.frame.toLocal(l.lat, l.lon);
+    MODELS[l.model]?.(world, g, x, z, mat, steel);
+  }
+  return g;
+}
+const MODELS = {
+  // bó các ống vuông cao dần vào giữa
+  landmark81(world, g, x, z, mat, steel) {
+    const bb = new BuildingBuilder(),
       s = 11.5;
     const H = [
       [120, 190, 240, 190, 120],
@@ -523,11 +543,10 @@ function landmarks(world, mat) {
     g.add(sp);
     for (let a = -24; a <= 24; a += 12) for (let b = -24; b <= 24; b += 12) world.obstacles.mark(x + a, z + b, 390);
     world.tallTops.push([x, 461, z], [x + 24, 250, z], [x - 24, 250, z]);
-  }
-  // Bitexco: nụ sen, sàn trực thăng tầng 52
-  {
-    const { x, z } = toLocal(10.7717, 106.7043),
-      N = 28,
+  },
+  // nụ sen, sàn trực thăng tầng 52
+  bitexco(world, g, x, z, mat, steel) {
+    const N = 28,
       M = 40,
       H = 258;
     const pos = [],
@@ -571,6 +590,5 @@ function landmarks(world, mat) {
     g.add(sp);
     for (const a of [-16, 0, 16]) for (const c of [-10, 0, 10]) world.obstacles.mark(x + a, z + c, 258);
     world.tallTops.push([x, 270, z]);
-  }
-  return g;
-}
+  },
+};

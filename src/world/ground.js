@@ -34,7 +34,7 @@ export function layer(mat, blend = false) {
 }
 
 export const WET_ROUGH =
-  'roughnessFactor = mix(roughnessFactor, .16, uWet*(.55+.45*smoothstep(.35,.62,texture2D(uDetail,vWPos.xz/47.).g)));\n';
+  'roughnessFactor = mix(roughnessFactor, .16, uWet*(.55+.45*smoothstep(.35,.62,texture2D(uDetail,lXZ/47.).g)));\n';
 export const WET_COLOR = 'diffuseColor.rgb *= mix(1.,.55,uWet);\n';
 
 /** Lưới phẳng dày ở gần camera, thưa ở xa; đi theo camera. */
@@ -80,8 +80,8 @@ export function buildGround(world, satNear, satFar) {
     fPars: `uniform sampler2D uNear; uniform sampler2D uFar; uniform sampler2D uDetail; uniform sampler2D uMask; float gVeg; float gWater;
 vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = fract(sin(dot(bl,vec2(27.1,61.7)))*4375.)*1.2; float c = cos(a), s = sin(a); p = mat2(c,-s,s,c)*p; vec2 g = p/vec2(5.2,15.); g.x += floor(g.y)*.37; vec2 i = floor(g), f = fract(g); float r = fract(sin(dot(i,vec2(12.98,78.23)))*43758.5), r2 = fract(r*57.3); vec2 e = min(f,1.-f)*vec2(5.2,15.); gap = smoothstep(.25,.7,min(e.x,e.y*.7)); vec3 t = r<.34?vec3(1.02,1.,.96):r<.52?vec3(1.3,.74,.55):r<.64?vec3(.72,.95,1.25):r<.8?vec3(1.35):vec3(.62); return base*t*(.75+.4*r2); }`,
     fColor: /* glsl */ `
-      vec2 un = vec2(vWPos.x/40960.+.5, .5-vWPos.z/40960.);
-      vec2 uf = vec2(vWPos.x/204800.+.5, .5-vWPos.z/204800.);
+      vec2 un = vec2(lXZ.x/40960.+.5, .5-lXZ.y/40960.);
+      vec2 uf = vec2(lXZ.x/204800.+.5, .5-lXZ.y/204800.);
       vec2 e = abs(un-.5)*2.; float kf = smoothstep(.93,.995,max(e.x,e.y));
       vec3 sn = texture2D(uNear,un).rgb, sf = texture2D(uFar,clamp(uf,.001,.999)).rgb;
       vec3 s = mix(sn,sf,kf);
@@ -89,14 +89,14 @@ vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = 
       gVeg = smoothstep(.02,.2,(2.*s.g-s.r-s.b)/(s.r+s.g+s.b+.001));
       gWater = smoothstep(.05,.02,max(s.r,s.g))*smoothstep(-.02,.01,s.b-s.r);
       float near = exp(-dist/1500.), mid = exp(-dist/5200.);
-      vec4 d0 = texture2D(uDetail,vWPos.xz/3.1), d1 = texture2D(uDetail,vWPos.xz/23.), d2 = texture2D(uDetail,vWPos.zx/170.);
+      vec4 d0 = texture2D(uDetail,lXZ/3.1), d1 = texture2D(uDetail,lXZ/23.), d2 = texture2D(uDetail,lXZ.yx/170.);
       float det = mix(1., .62+.76*d1.r, .55*mid)*mix(1.,.7+.6*d2.g,.5*mid);
       vec3 grass = mix(vec3(.075,.115,.030),vec3(.185,.185,.075),d2.g*.75+d1.r*.35)*(.5+.6*d0.b+.45*d0.r);
       s = pow(s,vec3(.98))*1.06;
       s *= det;
       s = mix(s, mix(s,grass,.82), gVeg*near);
-      float af = texture2D(uMask,vec2(vWPos.x/5200.+.5,.5-vWPos.z/5200.)).r;
-      float urb = (1.-gVeg)*(1.-af)*(1.-gWater)*exp(-dist/5000.); if(urb>.02){ float gp; vec3 rf = roofs(vWPos.xz,s*.86,gp); s = mix(s, mix(s*.38,rf,gp), urb*.85); }
+      float af = texture2D(uMask,vec2(lXZ.x/5200.+.5,.5-lXZ.y/5200.)).r;
+      float urb = (1.-gVeg)*(1.-af)*(1.-gWater)*exp(-dist/5000.); if(urb>.02){ float gp; vec3 rf = roofs(lXZ,s*.86,gp); s = mix(s, mix(s*.38,rf,gp), urb*.85); }
       s = mix(s, s*(.72+.56*d0.r), (1.-gVeg)*near);
       s *= mix(vec3(1.),vec3(1.16,1.,.74),gVeg*.8);
       diffuseColor.rgb = s*mix(1.,.72,uWet);
@@ -122,7 +122,7 @@ function makeMask(ap) {
   g.fillRect(0, 0, 512, 512);
   g.fillStyle = '#fff';
   g.beginPath();
-  ap.boundary.forEach((q, i) => g[i ? 'lineTo' : 'moveTo']((q[0] + 2600) * k, (q[1] + 2600) * k));
+  (ap.boundary || []).forEach((q, i) => g[i ? 'lineTo' : 'moveTo']((q[0] + 2600) * k, (q[1] + 2600) * k));
   g.fill();
   return canvasTex(c, { srgb: false, aniso: 1 });
 }
@@ -233,7 +233,7 @@ export function buildRoads(world, city) {
       vBegin: 'vR=uv; vC=aEx;',
       fPars: 'uniform sampler2D uDetail; varying vec2 vR; varying float vC;',
       fColor: /* glsl */ `
-      vec4 dn = texture2D(uDetail,vWPos.xz/9.), dm = texture2D(uDetail,vWPos.xz/90.);
+      vec4 dn = texture2D(uDetail,lXZ/9.), dm = texture2D(uDetail,lXZ/90.);
       float ds = length(vWPos-cameraPosition);
       vec3 asp = mix(vec3(.105,.105,.11),vec3(.17,.165,.16),step(3.5,vC))*(.72+.5*dn.r*exp(-ds/800.)+.35*(dm.g-.3));
       if(vC<3.5){
@@ -302,11 +302,11 @@ export function buildWater(world, city, satNear) {
       key: 'water',
       uniforms: { uDetail: world.detailU, uNear: { value: satNear } },
       fPars: 'uniform sampler2D uDetail; uniform sampler2D uNear;',
-      fColor: `vec3 sw = texture2D(uNear,vec2(vWPos.x/40960.+.5,.5-vWPos.z/40960.)).rgb; diffuseColor.rgb = mix(vec3(.055,.062,.042), sw*.6, .35);`,
+      fColor: `vec3 sw = texture2D(uNear,vec2(lXZ.x/40960.+.5,.5-lXZ.y/40960.)).rgb; diffuseColor.rgb = mix(vec3(.055,.062,.042), sw*.6, .35);`,
       fRough: 'roughnessFactor = mix(.1,.34,smoothstep(300.,9000.,length(vWPos-cameraPosition)));\n',
       fNormal: /* glsl */ `{
       float dw = length(vWPos-cameraPosition); float k = .16*exp(-dw/5000.)+.035;
-      vec2 a = texture2D(uDetail,vWPos.xz/31.+uTime*.012).rg-.5, b = texture2D(uDetail,vWPos.zx/13.-uTime*.02).rg-.5;
+      vec2 a = texture2D(uDetail,lXZ/31.+uTime*.012).rg-.5, b = texture2D(uDetail,lXZ.yx/13.-uTime*.02).rg-.5;
       normal = normalize((viewMatrix*vec4(normalize(vec3((a.x+b.y)*k,1.,(a.y+b.x)*k)),0.)).xyz); }`,
     }),
   );

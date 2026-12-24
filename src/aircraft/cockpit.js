@@ -726,7 +726,8 @@ export class Cockpit {
           w((st.ac.mass / 1000).toFixed(1) + 'T', 100, 100, '#1fe04a');
           w('GREEN DOT', 100, 122, '#fff');
           w(Math.round(d.greenDot), 100, 140, '#1fe04a');
-          w('VVTS / SGN', 6, 180, '#ff9d1c');
+          const site = st.ap.runway?.airport;
+          if (site) w(`${site.icao} / ${site.iata}`, 6, 180, '#ff9d1c');
           if (st.livery?.reg) {
             q.textAlign = 'right';
             w(st.livery.reg, 250, 180, '#22d9f0');
@@ -737,7 +738,7 @@ export class Cockpit {
         b,
         mcdu,
         (st) =>
-          `${st.ap.runway?.name || ''}|${Math.round(st.ac.d.v1)}|${Math.round(st.ac.d.vr)}|${Math.round(st.ac.d.v2)}|${Math.round(st.ac.d.vapp)}|${(st.ac.mass / 1000).toFixed(1)}|${Math.round(st.ac.d.greenDot)}|${st.livery?.reg || ''}`,
+          `${st.ap.runway?.airport?.icao || ''}${st.ap.runway?.name || ''}|${Math.round(st.ac.d.v1)}|${Math.round(st.ac.d.vr)}|${Math.round(st.ac.d.v2)}|${Math.round(st.ac.d.vapp)}|${(st.ac.mass / 1000).toFixed(1)}|${Math.round(st.ac.d.greenDot)}|${st.livery?.reg || ''}`,
       );
       const o = b.children.at(-1);
       o.position.set(0, 0.026, -0.045);

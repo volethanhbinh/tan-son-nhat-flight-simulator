@@ -48,7 +48,7 @@ export class Autopilot {
     const cross = dx * rw.right.x + dz * rw.right.z; // + = lệch phải
     const toLoc = rw.length + 300 - along; // đài LOC ở cuối đường băng
     const toGs = rw.gsOffset - along;
-    const h = Math.max(ac.d.ra, 0);
+    const h = Math.max(ac.d.wheelY - (rw.y || 0), 0); // so với ngưỡng đường băng, không phải mặt đất bên dưới
     const locDev = Math.atan2(cross, Math.max(toLoc, 50)) / DEG;
     const gsAng = Math.atan2(h, Math.max(toGs, 1)) / DEG;
     const headingOk = Math.abs(wrapPi(ac.d.track - rw.course)) < 110 * DEG;
@@ -138,6 +138,10 @@ export class Autopilot {
     if (this.mode.lat !== 'NAV') return;
     this.mode.lat = 'HDG';
     this.sel.hdg = Math.round(ac.d.hdg) % 360;
+  }
+  /** Gốc toạ độ vừa được dời: điểm đến phải theo sang hệ mới. */
+  onShift(shift) {
+    if (this.nav && !this.nav.ils) shift.point(this.nav);
   }
   /** Các điểm còn phải đi qua, để vẽ lên bản đồ và ND. */
   navPath() {

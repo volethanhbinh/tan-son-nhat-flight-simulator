@@ -1,7 +1,6 @@
 import { QUALITY } from '../gfx/pipeline.js';
 import { LIVERIES } from '../aircraft/livery.js';
-import { RUNWAY_ENDS } from '../world/runways.js';
-import { WEATHER, MISSIONS, KEYS, CAMERAS } from '../game/config.js';
+import { WEATHER, missionsAt, KEYS, CAMERAS } from '../game/config.js';
 import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
 import { FPM, clamp } from '../sim/units.js';
 import { landingCard, cardFile } from './share.js';
@@ -115,9 +114,20 @@ export class UI {
   }
   buildMenu() {
     const g = this.g,
-      o = g.opt;
+      o = g.opt,
+      { site } = g;
+    $('menuName').textContent = site.name;
+    $('menuCode').textContent = `${site.icao} / ${site.iata}`;
+    // chỉ có một sân bay thì chưa cần ô chọn
+    $('rowAirport').hidden = g.airports.list.length < 2;
+    this.seg(
+      'optAirport',
+      g.airports.list.map((a) => [a.icao, a.name]),
+      () => o.airport,
+      (v) => g.openAirport(v),
+    );
     $('missions').replaceChildren(
-      ...MISSIONS.map((m) => {
+      ...missionsAt(site).map((m) => {
         const b = document.createElement('button');
         b.className = 'mission';
         b.type = 'button';
@@ -147,7 +157,7 @@ export class UI {
     );
     this.seg(
       'optRunway',
-      RUNWAY_ENDS.map((r) => [r.name, r.name]),
+      site.ends.map((r) => [r.name, r.name]),
       () => o.runway,
       (v) => {
         o.runway = v;

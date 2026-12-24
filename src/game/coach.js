@@ -2,10 +2,13 @@ import { DEG, RAD, NM, FPM } from '../sim/units.js';
 
 const k = (s) => `<kbd>${s}</kbd>`;
 const r5 = (v) => Math.round(v / 5) * 5;
+const num = (v) => (v < 1000 ? String(v) : v.toLocaleString('vi-VN'));
+/** Phía mà máy bay phải tới để vào tiếp cận đường băng này. */
+const side = (rw) => ['nam', 'tây', 'bắc', 'đông'][Math.round(rw.hdgDeg / 90) % 4];
 
 /**
  * Huấn luyện viên: danh sách bước, mỗi bước có lời nhắc và điều kiện hoàn thành.
- * t(g) -> chuỗi, ok(g) -> boolean. g = { ac, d, ap, touch, time }
+ * t(g) -> chuỗi, ok(g) -> boolean. g = { ac, d, ap, site, push, pushed }
  */
 const TAKEOFF = [
   {
@@ -31,8 +34,9 @@ const TAKEOFF = [
   { n: 'Đã rời đất', t: () => `Nhấn ${k('G')} để thu càng. Giữ mũi khoảng 15 độ.`, ok: ({ ac }) => !ac.gearDown },
   {
     n: 'Lấy độ cao',
-    t: ({ d }) => `Thả phím ra, máy bay tự giữ đường bay. Leo tới 800 ft, hiện tại ${Math.round(d.alt / 10) * 10} ft.`,
-    ok: ({ d }) => d.alt > 800,
+    t: ({ d, site }) =>
+      `Thả phím ra, máy bay tự giữ đường bay. Leo tới ${num(site.level(800))} ft, hiện tại ${Math.round(d.alt / 10) * 10} ft.`,
+    ok: ({ d, site }) => d.alt > site.level(800),
   },
   {
     n: 'Giảm ga',
@@ -152,7 +156,7 @@ const TAXI = [
 const FREE = [
   {
     n: 'Ngắm thành phố',
-    t: () => `Landmark 81 ở phía trước. Ga tự động đang giữ tốc độ, dùng phím mũi tên để lượn. Nhấn ${k('C')} đổi góc nhìn.`,
+    t: ({ site }) => `${site.scenic.hint} Ga tự động đang giữ tốc độ, dùng phím mũi tên để lượn. Nhấn ${k('C')} đổi góc nhìn.`,
     ok: ({ stay }) => stay > 14,
   },
   {
@@ -163,7 +167,7 @@ const FREE = [
   {
     n: 'Về hạ cánh',
     t: ({ ap, ac }) =>
-      `Muốn hạ cánh: bay tới phía ${ap.runway.name.startsWith('25') ? 'đông' : 'tây'} sân bay khoảng 8 dặm ở 2.500 ft rồi nhấn ${k('I')}, hoặc mở bản đồ ${k('Tab')} chọn Điểm đón ILS. Đường băng ${ap.runway.name} cách ${(Math.hypot(ac.pos.x - ap.runway.thr.x, ac.pos.z - ap.runway.thr.z) / NM).toFixed(1)} dặm.`,
+      `Muốn hạ cánh: bay tới phía ${side(ap.runway)} sân bay khoảng 8 dặm ở ${num(ap.runway.airport.level(2500))} ft rồi nhấn ${k('I')}, hoặc mở bản đồ ${k('Tab')} chọn Điểm đón ILS. Đường băng ${ap.runway.name} cách ${(Math.hypot(ac.pos.x - ap.runway.thr.x, ac.pos.z - ap.runway.thr.z) / NM).toFixed(1)} dặm.`,
     ok: ({ ap, ac }) => ap.mode.lat === 'LOC' || (ac.gearDown && ac.d.raFt < 2500),
   },
 ];

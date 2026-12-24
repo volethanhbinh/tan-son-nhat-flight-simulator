@@ -207,7 +207,7 @@ export class Replay {
           .clone()
           .addScaledVector(dir, along)
           .addScaledVector(right, across * side);
-        p.y = Math.max(h, g.world.obstacles.at(p.x, p.z) + 2);
+        p.y = Math.max(h, g.world.heightAt(p.x, p.z) + 2);
         return p;
       };
     // size: nửa chiều cao khung hình tính bằng mét tại máy bay; lift: điểm ngắm so với trọng tâm

@@ -18,6 +18,8 @@ export const U = {
   uWeather: { value: null },
   uCov: { value: 0.4 },
   uCloudOff: { value: new THREE.Vector2() },
+  uSkyOff: { value: new THREE.Vector2() }, // bù cho mây ti khi dời gốc toạ độ
+  uBase: { value: new THREE.Vector3() }, // vị trí sân bay trong hệ toạ độ hiện hành
   uCloudH: { value: new THREE.Vector2(1100, 2700) },
   uCloudDens: { value: 1 },
   uNight: { value: 0 },
@@ -116,6 +118,7 @@ function buildLightsChunk() {
 
 /**
  * Gắn khí quyển, bóng mây, đèn đêm vào một vật liệu chuẩn của three.
+ * Trong mã của vật liệu, lXZ là toạ độ ngang quanh sân bay (không đổi khi dời gốc).
  * opts: { vPars, vBegin, fPars, fColor (sửa diffuseColor), fRough, fEmissive, night: cường độ bản đồ đèn, fog: bool, key }
  */
 export function patch(mat, opts = {}) {
@@ -159,7 +162,7 @@ ${vNormal}`,
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying vec3 vWPos;\n${ATMO_GLSL}\nuniform sampler2D uLightMap; uniform sampler2D uCityMap;\n${fPars}`,
+        `#include <common>\nvarying vec3 vWPos;\n${ATMO_GLSL}\nuniform sampler2D uLightMap; uniform sampler2D uCityMap; uniform vec3 uBase;\n#define lXZ (vWPos.xz-uBase.xz)\n${fPars}`,
       )
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fColor}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${fRough}`)
@@ -171,8 +174,8 @@ ${vNormal}`,
         ${
           night > 0
             ? `if(uNight>0.01){
-          vec2 la = vWPos.xz/5200.+.5, lc = vWPos.xz/24000.+.5;
-          float hf = exp(-max(vWPos.y,0.)/26.);
+          vec2 la = lXZ/5200.+.5, lc = lXZ/24000.+.5;
+          float hf = exp(-max(vWPos.y-uBase.y,0.)/26.);
           vec3 lm = vec3(0.);
           if(all(greaterThan(la,vec2(0.)))&&all(lessThan(la,vec2(1.)))) lm += texture2D(uLightMap,vec2(la.x,1.-la.y)).rgb*vec3(1.,.9,.72)*2.0;
           if(all(greaterThan(lc,vec2(0.)))&&all(lessThan(lc,vec2(1.)))) lm += texture2D(uCityMap,vec2(lc.x,1.-lc.y)).rgb*1.1;
@@ -291,7 +294,7 @@ void main(){
 
 const SKY_DOME_FRAG = /* glsl */ `
 varying vec3 vDir; ${ATMO_GLSL}
-uniform float uDisk; uniform vec3 uMoonDir; uniform float uCirrus;
+uniform float uDisk; uniform vec3 uMoonDir; uniform float uCirrus; uniform vec2 uSkyOff;
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float stars(vec3 d){
   vec3 a=abs(d); vec2 uv; float f;
@@ -313,7 +316,7 @@ void main(){
   }
   // mây ti tầng cao
   if(d.y>.015&&uCirrus>0.){
-    vec2 q=d.xz/(d.y+.06)*9000.+cameraPosition.xz*.6;
+    vec2 q=d.xz/(d.y+.06)*9000.+(cameraPosition.xz+uSkyOff)*.6;
     float n=texture2D(uWeather,q*vec2(1./52000.,1./17000.)+.1).g*.6+texture2D(uWeather,q*vec2(1./15000.,1./6000.)).b*.4;
     float k=smoothstep(.5,.95,n)*uCirrus*smoothstep(.015,.22,d.y);
     float ph=.45+1.4*pow(max(mu,0.),8.);

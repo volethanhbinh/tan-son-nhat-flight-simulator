@@ -36,6 +36,14 @@ export class Smoke {
   clear() {
     this.a.fill(0);
   }
+  /** Gốc toạ độ vừa được dời. */
+  onShift({ dx, dy, dz }) {
+    for (let j = 0; j < this.p.length; j += 3) {
+      this.p[j] += dx;
+      this.p[j + 1] += dy;
+      this.p[j + 2] += dz;
+    }
+  }
   update(dt, wind) {
     for (let i = 0; i < this.n; i++) {
       if (this.a[i * 4] >= this.a[i * 4 + 1]) continue;
@@ -87,6 +95,11 @@ export class Rain {
     this.lines.visible = false;
     this.fall = new THREE.Vector3();
     this.rel = new THREE.Vector3();
+  }
+  /** Gốc toạ độ vừa được dời: bù để các vệt mưa không nhảy chỗ. */
+  onShift({ dx, dy, dz }) {
+    const o = this.mat.uniforms.uOff.value;
+    o.set((o.x + dx) % 44, (o.y + dy) % 30, (o.z + dz) % 44);
   }
   update(dt, amount, wind, camVel) {
     this.lines.visible = amount > 0.02;

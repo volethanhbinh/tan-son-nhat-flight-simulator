@@ -13,7 +13,11 @@ const fail = (msg) => {
 };
 
 try {
-  const game = new Game(document.getElementById('view'));
+  const airport = new URLSearchParams(location.search).get('airport')?.toUpperCase();
+  const extra = [];
+  // sân bay giả để thử phần lõi, không có trong bản phát hành
+  if (import.meta.env.DEV && airport === 'ZZZZ') extra.push((await import('../tests/fixtures/ZZZZ/record.json')).default);
+  const game = new Game(document.getElementById('view'), { airport, extra });
   if (import.meta.env.DEV) window.game = game;
   game.load().catch((e) => {
     console.error(e);

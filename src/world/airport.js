@@ -3,18 +3,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch, U } from '../gfx/atmosphere.js';
 import { canvas, canvasTex, textTexture } from '../gfx/textures.js';
 import { rng } from '../gfx/noise.js';
-import { RUNWAYS, RUNWAY_ENDS, RUNWAY_WIDTH, toLocal } from './runways.js';
 import { ORDER, layer, RibbonBuilder, WET_COLOR, WET_ROUGH } from './ground.js';
 
 const TAXI_W = 23,
   SHOULDER_W = 38;
-const RD = RUNWAYS[0].dir; // hướng chung của sân bay
 
 // ---------- Vật liệu mặt sân ----------
 function pavement(world, kind) {
   const body = {
     concrete: /* glsl */ `
-      vec2 q = vec2(vWPos.x*${RD.x.toFixed(6)}+vWPos.z*${RD.z.toFixed(6)}, -vWPos.x*${RD.z.toFixed(6)}+vWPos.z*${RD.x.toFixed(6)});
+      vec2 q = vec2(lXZ.x*uRD.x+lXZ.y*uRD.y, -lXZ.x*uRD.y+lXZ.y*uRD.x);
       vec4 n1 = texture2D(uDetail,q/6.), n2 = texture2D(uDetail,q/61.), n3 = texture2D(uDetail,q.yx/370.);
       vec2 sl = q/7.5, id = floor(sl), f = abs(fract(sl)-.5)*2.; vec2 aa = fwidth(sl)*2.+.0008;
       float jt = max(smoothstep(1.-.012-aa.x,1.-.004,f.x),smoothstep(1.-.012-aa.y,1.-.004,f.y))*(1.-smoothstep(.15,.6,max(aa.x,aa.y)));
@@ -22,14 +20,14 @@ function pavement(world, kind) {
       vec3 c = vec3(.47,.455,.42)*(.86+.14*mix(.5,tone,1.-smoothstep(.3,1.,aa.x)))*(.78+.3*n2.g+.14*n3.g)*(.93+.14*n1.b);
       c = mix(c,c*.45,jt*.8); c *= 1.-.28*smoothstep(.62,.9,n2.a*n3.r*1.6);`,
     taxi: /* glsl */ `
-      vec4 n1 = texture2D(uDetail,vWPos.xz/5.), n2 = texture2D(uDetail,vWPos.xz/53.);
+      vec4 n1 = texture2D(uDetail,lXZ/5.), n2 = texture2D(uDetail,lXZ/53.);
       vec3 c = vec3(.30,.292,.272)*(.74+.34*n2.g)*(.88+.24*n1.b);
       c *= 1.-.2*exp(-pow(abs(abs(vR.x)*11.5-3.8)/1.5,2.)); c *= 1.-.16*exp(-pow(vR.x*11.5/1.2,2.));`,
     shoulder: /* glsl */ `
-      vec4 n1 = texture2D(uDetail,vWPos.xz/4.), n2 = texture2D(uDetail,vWPos.xz/39.);
+      vec4 n1 = texture2D(uDetail,lXZ/4.), n2 = texture2D(uDetail,lXZ/39.);
       vec3 c = vec3(.135,.132,.125)*(.7+.45*n2.g)*(.8+.4*n1.b);`,
     runway: /* glsl */ `
-      vec4 n1 = texture2D(uDetail,vWPos.xz/4.3), n2 = texture2D(uDetail,vR.yx*vec2(1./140.,1./19.)), n3 = texture2D(uDetail,vWPos.zx/210.);
+      vec4 n1 = texture2D(uDetail,lXZ/4.3), n2 = texture2D(uDetail,vR.yx*vec2(1./140.,1./19.)), n3 = texture2D(uDetail,lXZ.yx/210.);
       float x = vR.x*23.;
       vec3 c = vec3(.158,.156,.152)*(.74+.36*n2.g+.12*n3.g)*(.84+.3*n1.b);
       float groove = .5+.5*sin(vR.y*52.); c *= mix(1.,.93+.07*groove,exp(-length(vWPos-cameraPosition)/60.));
@@ -43,10 +41,10 @@ function pavement(world, kind) {
   }[kind];
   const m = patch(new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0 }), {
     key: 'pv' + kind,
-    uniforms: { uDetail: world.detailU },
+    uniforms: { uDetail: world.detailU, uRD: world.dirU },
     vPars: `varying vec2 vR; ${kind === 'runway' ? 'attribute vec2 aThr; varying vec2 aT;' : ''}`,
     vBegin: `vR = uv; ${kind === 'runway' ? 'aT = aThr;' : ''}`,
-    fPars: `uniform sampler2D uDetail; varying vec2 vR; ${kind === 'runway' ? 'varying vec2 aT;' : ''}`,
+    fPars: `uniform sampler2D uDetail; uniform vec2 uRD; varying vec2 vR; ${kind === 'runway' ? 'varying vec2 aT;' : ''}`,
     fColor: body + '\ndiffuseColor.rgb = c;\n' + WET_COLOR,
     fRough: WET_ROUGH,
   });
@@ -58,7 +56,7 @@ function paintMaterial(world, color, map = null) {
     uniforms: { uDetail: world.detailU },
     fPars: 'uniform sampler2D uDetail;',
     fColor:
-      '{ float wr = texture2D(uDetail,vWPos.xz/3.7).r*.6+.6*texture2D(uDetail,vWPos.zx/23.).g; diffuseColor.a *= mix(.55,.95,smoothstep(.2,.5,wr)); }\n' +
+      '{ float wr = texture2D(uDetail,lXZ/3.7).r*.6+.6*texture2D(uDetail,lXZ.yx/23.).g; diffuseColor.a *= mix(.55,.95,smoothstep(.2,.5,wr)); }\n' +
       WET_COLOR,
     fRough: WET_ROUGH,
   });
@@ -181,7 +179,7 @@ export class LightSet {
       vertexShader: /* glsl */ `
         attribute vec3 aCol; attribute vec4 aDir; attribute float aSize; varying vec3 vC; uniform float uH; uniform float uNight; uniform float uTime; uniform float uHaze; uniform float uFogBoost; uniform float uWet;
         void main(){
-          vec4 mv = modelViewMatrix*vec4(position,1.); float d = length(mv.xyz); vec3 vd = (cameraPosition-position)/max(d,.1);
+          vec4 mv = modelViewMatrix*vec4(position,1.); float d = length(mv.xyz); vec3 vd = (cameraPosition-(modelMatrix*vec4(position,1.)).xyz)/max(d,.1);
           float k = 1.; vec3 c = aCol; float ty = aDir.z;
           if(ty>.5&&ty<1.5){ k = smoothstep(.1,.75,dot(normalize(vd.xz+1e-5),aDir.xy)); }
           else if(ty>1.5&&ty<2.5){ float el = degrees(asin(clamp(vd.y,-1.,1.))); c = mix(vec3(1.,.04,.02),vec3(1.,.95,.85),smoothstep(-.05,.05,el-aDir.w)); k = smoothstep(.2,.8,dot(normalize(vd.xz+1e-5),aDir.xy)); }
@@ -214,7 +212,8 @@ const WHITE = [1, 0.92, 0.75],
 
 export function buildAirport(world, data) {
   const grp = new THREE.Group(),
-    r = rng(5);
+    r = rng(5),
+    { runways, ends } = world.local;
 
   // ================= MẶT SÂN =================
   data.aprons = data.aprons.map((p) => offsetPoly(p, 24)); // sân đỗ thật nối liền với đường lăn
@@ -257,12 +256,12 @@ export function buildAirport(world, data) {
   const rq = new Quads(),
     rsh = new Quads(),
     thr = [];
-  for (const rw of RUNWAYS) {
+  for (const rw of runways) {
     const L = rw.length;
     rsh.add(rw.a, rw.dir, L / 2, 0, L + 120, 60);
     const seg = 24;
     for (let i = 0; i < seg; i++) {
-      rq.add(rw.a, rw.dir, (L * (i + 0.5)) / seg, 0, L / seg, RUNWAY_WIDTH, [-1, (L * i) / seg, 1, (L * (i + 1)) / seg]);
+      rq.add(rw.a, rw.dir, (L * (i + 0.5)) / seg, 0, L / seg, rw.width, [-1, (L * i) / seg, 1, (L * (i + 1)) / seg]);
       for (let k = 0; k < 4; k++) thr.push(rw.displaced[0], L - rw.displaced[1]);
     }
   }
@@ -281,17 +280,18 @@ export function buildAirport(world, data) {
   const w = new Quads(),
     y = new Quads(),
     bk = new Quads();
-  for (const rw of RUNWAYS) {
+  for (const rw of runways) {
     const { a, dir, length: L } = rw;
-    for (const s of [-1, 1]) w.add(a, dir, L / 2, s * (RUNWAY_WIDTH / 2 - 1.2), L, 0.95);
+    for (const s of [-1, 1]) w.add(a, dir, L / 2, s * (rw.width / 2 - 1.2), L, 0.95);
     for (let k = rw.displaced[0] + 95; k < L - rw.displaced[1] - 95; k += 60) w.add(a, dir, k + 15, 0, 30, 0.6);
   }
-  for (const e of RUNWAY_ENDS) {
+  for (const e of ends) {
     const o = e.thr,
-      d = e.dir;
-    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) w.add(o, d, 6 + 15, s * (2.7 + i * 3.45), 30, 1.8);
+      d = e.dir,
+      bars = e.width >= 60 ? 8 : e.width >= 45 ? 6 : e.width >= 30 ? 4 : 3;
+    for (let i = 0; i < bars; i++) for (const s of [-1, 1]) w.add(o, d, 6 + 15, s * (2.7 + i * 3.45), 30, 1.8);
     if (e.displaced) {
-      w.add(o, d, -1, 0, 1.8, RUNWAY_WIDTH - 3);
+      w.add(o, d, -1, 0, 1.8, e.width - 3);
       for (let k = 60; k < e.displaced - 20; k += 60) {
         w.add(o, d, -k - 6, 0, 24, 0.9);
         w.tri(o, d, [
@@ -326,6 +326,7 @@ export function buildAirport(world, data) {
       [let_, 42 + 9, 8.5, 15],
       [num, 42 + 18 + 12, 15, 15],
     ]) {
+      if (!txt) continue; // đường băng đơn không có chữ L, R
       const t = textTexture(txt, { w: 256, h: 256, font, color: '#e9e9e2', stretch: 1.12 });
       const q = new Quads();
       q.add(o, d, at, 0, hg, wd);
@@ -389,8 +390,8 @@ export function buildAirport(world, data) {
     mg.stroke();
   }
   mg.lineCap = 'butt';
-  mg.lineWidth = RUNWAY_WIDTH + 6;
-  for (const q of RUNWAYS) {
+  for (const q of runways) {
+    mg.lineWidth = q.width + 6;
     path([
       [q.a.x, q.a.z],
       [q.b.x, q.b.z],
@@ -416,14 +417,14 @@ export function buildAirport(world, data) {
 
   // ================= ĐÈN =================
   const L = new LightSet();
-  for (const rw of RUNWAYS) {
+  for (const rw of runways) {
     const { a, dir: d, length: Ln } = rw,
       rt = { x: -d.z, z: d.x },
       at = (s, c) => [a.x + d.x * s + rt.x * c, a.z + d.z * s + rt.z * c];
     const [d0, d1] = rw.displaced;
     for (let s = 0; s <= Ln; s += 60)
       for (const c of [-1, 1]) {
-        const [x, z] = at(s, c * (RUNWAY_WIDTH / 2 + 1.5));
+        const [x, z] = at(s, c * (rw.width / 2 + 1.5));
         // màu nhìn từ mỗi đầu: 600 m cuối vàng
         L.add(x, 0.4, z, s > Ln - 600 ? YEL : s < d0 ? RED : WHITE, 0.42, 1, -d.x, -d.z);
         L.add(x, 0.4, z, s < 600 ? YEL : s > Ln - d1 ? RED : WHITE, 0.42, 1, d.x, d.z);
@@ -436,22 +437,23 @@ export function buildAirport(world, data) {
       if (s < Ln - d1) L.add(x, 0.08, z, col(s), 0.2, 1, d.x, d.z);
     }
   }
-  for (const e of RUNWAY_ENDS) {
+  for (const e of ends) {
     const o = e.thr,
       d = e.dir,
+      hw = e.width / 2 - 0.5,
       rt = e.right,
       P = (s, c) => [o.x + d.x * s + rt.x * c, o.z + d.z * s + rt.z * c];
-    for (let c = -22.5; c <= 22.5; c += 2.5) {
+    for (let c = -hw; c <= hw; c += 2.5) {
       const [x, z] = P(-2, c);
       L.add(x, 0.3, z, GRN, 0.4, 1, -d.x, -d.z);
     }
-    for (let c = -22.5; c <= 22.5; c += 4.5) {
+    for (let c = -hw; c <= hw; c += 4.5) {
       const x = e.start.x - d.x * 3 + rt.x * c,
         z = e.start.z - d.z * 3 + rt.z * c;
       L.add(x, 0.3, z, RED, 0.36, 1, d.x, d.z);
     }
-    const full = e.name !== '07L',
-      len = full ? 900 : 420;
+    const full = e.als === 'full',
+      len = full ? 900 : e.als === 'simple' ? 420 : 0;
     for (let s = 30; s <= len; s += 30) {
       const h = s > e.displaced ? 0.6 + Math.max(0, s - 120) * 0.004 : 0.1;
       for (let c = -2; c <= 2; c++) {
@@ -469,7 +471,7 @@ export function buildAirport(world, data) {
         L.add(x, h + 0.4, z, [1, 1, 1], 0.85, 3, -d.x, -d.z, (900 - s) / 900);
       }
     }
-    for (let c = -15; c <= 15; c += 1.6) {
+    for (let c = -15; len && c <= 15; c += 1.6) {
       const [x, z] = P(-300, c);
       L.add(x, 1.2, z, WHITE, 0.42, 1, -d.x, -d.z);
     }
@@ -481,7 +483,7 @@ export function buildAirport(world, data) {
             L.add(x, 0.08, z, WHITE, 0.2, 1, -d.x, -d.z);
           }
     [3.5, 3.1667, 2.8333, 2.5].forEach((ang, i) => {
-      const [x, z] = P(e.gsOffset, -(RUNWAY_WIDTH / 2 + 15 + (3 - i) * 9));
+      const [x, z] = P(e.gsOffset, -(e.width / 2 + 15 + (3 - i) * 9));
       L.add(x, 0.9, z, WHITE, 1.1, 2, -d.x, -d.z, ang);
     });
   }
@@ -621,9 +623,9 @@ function terminals(world, data, L) {
     glass = [],
     solid = [],
     roofs = [];
-  const H = { T1: 15, T2: 22, T3: 25 };
   for (const t of data.terminals) {
-    const h = H[t.ref] || 9,
+    const cfg = world.site.rec.terminals?.[t.ref],
+      h = cfg?.h || 9,
       p = t.pts;
     glass.push(prism(p, 0, h - 2, { roof: false }));
     roofs.push(prism(offsetPoly(p, t.ref ? 4.5 : 1.2), h - 2, h - 0.6, { bottom: true }));
@@ -632,7 +634,7 @@ function terminals(world, data, L) {
       solid.push(prism(offsetPoly(p, 0.35), 4.4, 5.2, { roof: true, bottom: true }));
     }
     world.obstacles.poly(p, h + 2);
-    if (t.ref) terminalSign(g, t, h);
+    if (cfg?.sign) terminalSign(g, t, h, cfg);
   }
   const mGlass = patch(new THREE.MeshStandardMaterial({ roughness: 0.12, metalness: 0.1 }), {
     key: 'term',
@@ -649,12 +651,12 @@ function terminals(world, data, L) {
   });
   const mRoof = patch(new THREE.MeshStandardMaterial({ color: 0xc9cdd0, roughness: 0.55, metalness: 0.25 }), {
     key: 'troof',
-    uniforms: { uDetail: world.detailU },
+    uniforms: { uDetail: world.detailU, uRD: world.dirU },
     vPars: 'varying vec3 vN2; varying vec2 vR;',
     vBegin: 'vN2 = normal; vR = uv;',
-    fPars: 'varying vec3 vN2; varying vec2 vR; uniform sampler2D uDetail;',
-    fColor: /* glsl */ `if(vN2.y>.5){ float q = vR.x*${RD.x.toFixed(5)}+vR.y*${RD.z.toFixed(5)}; float rib = abs(fract(q/1.2)-.5)*2.; diffuseColor.rgb *= .8+.25*texture2D(uDetail,vR/40.).g-.14*smoothstep(.9,1.,rib)*exp(-length(vWPos-cameraPosition)/400.);
-      float sk = smoothstep(.46,.47,abs(fract(q/24.)-.5)); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.10,.15,.19),sk*step(.5,fract((-vR.x*${RD.z.toFixed(5)}+vR.y*${RD.x.toFixed(5)})/9.)+.25)); }`,
+    fPars: 'varying vec3 vN2; varying vec2 vR; uniform sampler2D uDetail; uniform vec2 uRD;',
+    fColor: /* glsl */ `if(vN2.y>.5){ float q = vR.x*uRD.x+vR.y*uRD.y; float rib = abs(fract(q/1.2)-.5)*2.; diffuseColor.rgb *= .8+.25*texture2D(uDetail,vR/40.).g-.14*smoothstep(.9,1.,rib)*exp(-length(vWPos-cameraPosition)/400.);
+      float sk = smoothstep(.46,.47,abs(fract(q/24.)-.5)); diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.10,.15,.19),sk*step(.5,fract((-vR.x*uRD.y+vR.y*uRD.x)/9.)+.25)); }`,
   });
   const add = (list, m) => {
     if (!list.length) return;
@@ -680,7 +682,7 @@ function terminals(world, data, L) {
       vBegin: 'vR = uv;',
       fPars: 'varying vec2 vR;',
       fColor:
-        'diffuseColor.rgb *= .86+.14*step(.5,fract(vR.x/1.1))*exp(-length(vWPos-cameraPosition)/300.); if(vWPos.y>12.&&vWPos.y<14.) diffuseColor.rgb = vec3(.05,.16,.34);',
+        'diffuseColor.rgb *= .86+.14*step(.5,fract(vR.x/1.1))*exp(-length(vWPos-cameraPosition)/300.); if(vWPos.y-uBase.y>12.&&vWPos.y-uBase.y<14.) diffuseColor.rgb = vec3(.05,.16,.34);',
     });
     const M = new THREE.Mesh(mergeGeometries(hg), m);
     M.castShadow = M.receiveShadow = true;
@@ -689,7 +691,7 @@ function terminals(world, data, L) {
   return g;
 }
 
-function terminalSign(g, t, h) {
+function terminalSign(g, t, h, cfg) {
   let best = [0];
   // cạnh dài nhất hướng ra sân đỗ (phía bắc)
   const n = t.pts.length;
@@ -714,9 +716,8 @@ function terminalSign(g, t, h) {
     nx = -nx;
     nz = -nz;
   }
-  const txt = t.ref === 'T2' ? 'SÂN BAY QUỐC TẾ TÂN SƠN NHẤT' : 'TÂN SƠN NHẤT · ' + t.ref,
-    W = Math.min(l * 0.8, t.ref === 'T2' ? 92 : 64);
-  const tex = textTexture(txt, { w: 2048, h: 128, font: 'bold 104px "Segoe UI", Arial, sans-serif', color: '#ffffff' });
+  const W = Math.min(l * 0.8, cfg.signWidth || 64);
+  const tex = textTexture(cfg.sign, { w: 2048, h: 128, font: 'bold 104px "Segoe UI", Arial, sans-serif', color: '#ffffff' });
   for (const s of [1, -1]) {
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(W, W / 16),
@@ -785,7 +786,7 @@ function controlTower(world, pos, L) {
   g.position.set(pos[0], 0, pos[1]);
   for (const a of [-8, 8]) for (const b of [-8, 8]) world.obstacles.mark(pos[0] + a, pos[1] + b, 72);
   L.add(pos[0], H + 18.5, pos[1], RED, 1.8, 4, 0, 0, 0.3);
-  world.towerPos = new THREE.Vector3(pos[0], H + 4.2, pos[1]);
+  world.towerLocal.set(pos[0], H + 4.2, pos[1]);
   return g;
 }
 
@@ -848,6 +849,7 @@ function jetBridges(data) {
 /** Cột đèn, đài dẫn đường, ống gió, biển báo, xe phục vụ. */
 function misc(world, data, L) {
   const g = new THREE.Group(),
+    { runways, ends, vor } = world.local,
     r = rng(17),
     metal = [],
     masts = [];
@@ -866,14 +868,14 @@ function misc(world, data, L) {
   world.masts = masts;
   // đài LOC + GS
   const orange = [];
-  for (const e of RUNWAY_ENDS) {
+  for (const e of ends) {
     const o = e.start,
       d = e.dir,
       rt = e.right;
     for (let c = -12; c <= 12; c += 2.4)
       orange.push(boxAt(0.12, 2.4, 1.6, o.x - d.x * 260 + rt.x * c, 1.5, o.z - d.z * 260 + rt.z * c, -e.course));
-    const gx = e.thr.x + d.x * e.gsOffset + rt.x * 125 * (e.name.startsWith('07') === e.name.endsWith('L') ? 1 : -1) * -1,
-      gz = e.thr.z + d.z * e.gsOffset + rt.z * 125 * (e.name.startsWith('07') === e.name.endsWith('L') ? 1 : -1) * -1;
+    const gx = e.thr.x + d.x * e.gsOffset + rt.x * 125 * e.gsSide,
+      gz = e.thr.z + d.z * e.gsOffset + rt.z * 125 * e.gsSide;
     if (!world.paved(gx, gz)) {
       metal.push(boxAt(0.5, 15, 0.5, gx, 7.5, gz));
       orange.push(boxAt(3, 2.6, 3, gx + 4, 1.3, gz));
@@ -881,7 +883,7 @@ function misc(world, data, L) {
     }
     // hộp đèn PAPI
     for (let i = 0; i < 4; i++) {
-      const c = -(RUNWAY_WIDTH / 2 + 15 + i * 9);
+      const c = -(e.width / 2 + 15 + i * 9);
       orange.push(
         boxAt(
           1.3,
@@ -895,9 +897,9 @@ function misc(world, data, L) {
       );
     }
   }
-  // DVOR/DME TSN
-  {
-    const v = toLocal(10.8164, 106.646),
+  // DVOR/DME
+  if (vor) {
+    const v = vor,
       c = new THREE.CylinderGeometry(14, 14, 0.4, 32).translate(v.x, 4, v.z);
     metal.push(c);
     for (let i = 0; i < 24; i++) {
@@ -928,9 +930,9 @@ function misc(world, data, L) {
   const signs = new Map();
   for (const h of data.holds) {
     const d = { x: Math.sin(h.dir), z: -Math.cos(h.dir) };
-    let rw = RUNWAYS[0],
+    let rw = runways[0],
       bd = 1e9;
-    for (const q of RUNWAYS) {
+    for (const q of runways) {
       const cr = Math.abs(-(h.x - q.a.x) * q.dir.z + (h.z - q.a.z) * q.dir.x);
       if (cr < bd) {
         bd = cr;
@@ -979,6 +981,7 @@ function misc(world, data, L) {
     }
   }
   const mk = (l, c, o = {}) => {
+    if (!l.length) return;
     const M = new THREE.Mesh(
       mergeGeometries(l),
       patch(new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.3, ...o })),

@@ -5,7 +5,7 @@ export const FT = 0.3048; // m mỗi foot
 export const FPM = FT / 60; // m/s mỗi ft/min
 export const NM = 1852;
 export const G = 9.80665;
-export const FIELD_ELEV = 10; // cao độ sân bay (m MSL)
+export const FIELD_ELEV = 10; // cao độ mặt sân (m MSL) khi môi trường không cho biết
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;

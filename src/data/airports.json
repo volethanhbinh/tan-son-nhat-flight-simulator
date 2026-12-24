@@ -1,0 +1,78 @@
+[
+  {
+    "icao": "VVTS",
+    "iata": "SGN",
+    "name": "Tân Sơn Nhất",
+    "city": "TP.HCM",
+    "area": "Sài Gòn",
+    "lat": 10.8185,
+    "lon": 106.652,
+    "elev": 10,
+    "runways": [
+      {
+        "names": ["07L", "25R"],
+        "ends": [
+          [10.8150186, 106.6371299],
+          [10.8248507, 106.6631657]
+        ],
+        "width": 46,
+        "displaced": [0, 0],
+        "als": ["simple", "full"],
+        "gsOffset": [320, 320],
+        "gsSide": [-1, -1]
+      },
+      {
+        "names": ["07R", "25L"],
+        "ends": [
+          [10.8113703, 106.6368319],
+          [10.8237028, 106.6695315]
+        ],
+        "width": 46,
+        "displaced": [741, 0],
+        "als": ["full", "full"],
+        "gsOffset": [320, 320],
+        "gsSide": [1, 1]
+      }
+    ],
+    "defaultRunway": "25L",
+    "points": [
+      { "n": "LANHI", "kind": "fix", "lat": 10.98, "lon": 106.98 },
+      { "n": "SAPEN", "kind": "fix", "lat": 10.62, "lon": 106.3 },
+      { "n": "BITEXCO", "name": "Bitexco", "kind": "lm", "lat": 10.7717, "lon": 106.7043 },
+      { "n": "LM81", "name": "Landmark 81", "kind": "lm", "lat": 10.795, "lon": 106.7219 },
+      { "n": "TSN", "name": "Đài VOR Tân Sơn Nhất", "kind": "vor", "lat": 10.8164, "lon": 106.646 }
+    ],
+    "landmarks": [
+      { "model": "landmark81", "lat": 10.795, "lon": 106.7219, "radius": 70 },
+      { "model": "bitexco", "lat": 10.7717, "lon": 106.7043, "radius": 50 }
+    ],
+    "terminals": {
+      "T1": { "h": 15, "sign": "TÂN SƠN NHẤT · T1", "signWidth": 64 },
+      "T2": { "h": 22, "sign": "SÂN BAY QUỐC TẾ TÂN SƠN NHẤT", "signWidth": 92 },
+      "T3": { "h": 25, "sign": "TÂN SƠN NHẤT · T3", "signWidth": 64 }
+    },
+    "homeStand": [1073, 179.7],
+    "scenic": {
+      "name": "Ngắm Sài Gòn",
+      "desc": "Bắt đầu trên trời, bay quanh Landmark 81 và trung tâm thành phố.",
+      "from": [14800, 5400],
+      "to": [8540, 1700],
+      "height": 820,
+      "level": 2700,
+      "hint": "Landmark 81 ở phía trước."
+    },
+    "scenery": { "city": true, "sat": true },
+    "sources": {
+      "runways": "Hai đầu và ngưỡng dời: OpenStreetMap contributors, ODbL 1.0",
+      "scenery": "OpenStreetMap contributors (ODbL 1.0); Sentinel-2 cloudless by EOX (CC BY 4.0)",
+      "elev": "Giá trị có sẵn từ bản game đầu tiên, chưa đối chiếu với nguồn chính thức"
+    },
+    "simulated": [
+      "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
+      "PAPI và đèn tiếp cận",
+      "Bề rộng đường băng 46 m",
+      "Vị trí LANHI, SAPEN và đài VOR TSN (không có nguồn kèm theo)",
+      "Chiều cao và biển tên nhà ga"
+    ]
+  }
+]

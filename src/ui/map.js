@@ -1,14 +1,11 @@
-import { RUNWAYS, RUNWAY_WIDTH } from '../world/runways.js';
-import { WAYPOINTS } from '../aircraft/displays.js';
 import { ilsPoint } from '../sim/autopilot.js';
-import { FT, NM, RAD, FIELD_ELEV, clamp, lerp, wrap360 } from '../sim/units.js';
+import { FT, NM, RAD, clamp, lerp, wrap360 } from '../sim/units.js';
 
 const NEAR = 40960,
   FAR = 204800; // cạnh hai ảnh vệ tinh (m), cùng gốc với mặt đất 3D
 const MIN_MPP = 0.8,
   MAX_MPP = 100; // mét mỗi điểm ảnh
-const ILS_ALT = 2500; // ft, cao hơn thì ở điểm đón đã nằm trên tia G/S
-const NAMES = { LM81: 'Landmark 81', BITEXCO: 'Bitexco', TSN: 'Đài VOR Tân Sơn Nhất' };
+const ILS_ALT = 2500; // ft trên mặt sân, cao hơn thì ở điểm đón đã nằm trên tia G/S
 const COL = { plane: '#ffd84a', nav: '#43d67a', ils: '#ff7be6', trail: '#ffd84a', pin: '#f7a823', traffic: '#8fe3ff' };
 
 const num = (v, d = 0) => v.toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -18,6 +15,15 @@ const same = (a, b) => !!a && !!b && (a.ils ? !!b.ils : !b.ils && a.x === b.x &&
 export class MapView {
   constructor() {
     Object.assign(this, { x: 0, z: 0, mpp: 20, rot: 0, w: 1, h: 1 });
+    this.bound({ x: 0, z: 0 }, { x: 0, z: 0 });
+  }
+  /** Vùng kéo được: quanh sân bay c, nới ra để luôn chứa máy bay p. */
+  bound(c, p) {
+    const m = FAR / 4;
+    this.x0 = Math.min(c.x - m, p.x);
+    this.x1 = Math.max(c.x + m, p.x);
+    this.z0 = Math.min(c.z - m, p.z);
+    this.z1 = Math.max(c.z + m, p.z);
   }
   toScreen(x, z) {
     const a = (x - this.x) / this.mpp,
@@ -45,9 +51,8 @@ export class MapView {
     this.moveTo(p.x, p.z);
   }
   moveTo(x, z) {
-    const m = FAR / 4;
-    this.x = clamp(x, -m, m);
-    this.z = clamp(z, -m, m);
+    this.x = clamp(x, this.x0, this.x1);
+    this.z = clamp(z, this.z0, this.z1);
   }
 }
 
@@ -140,12 +145,19 @@ export class FlightMap {
           zs = pts.map((q) => q[1]);
         return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
       };
+    // toạ độ quanh sân bay (lx, lz); x, z theo gốc hiện hành được tính trong relocate()
     this.places = [
-      ...WAYPOINTS.map((w) => ({ x: w.x, z: w.z, n: NAMES[w.n] || w.n, max: MAX_MPP + 1, mark: w.lm ? 'lm' : 'fix' })),
+      ...this.world.local.points.map((w) => ({
+        x: w.x,
+        z: w.z,
+        n: w.name,
+        max: MAX_MPP + 1,
+        mark: w.kind === 'lm' ? 'lm' : 'fix',
+      })),
       ...ap.terminals.filter((t) => t.name).map((t) => ({ ...mid(t.pts), n: t.name, short: t.ref, max: 9 })),
-      { x: ap.tower[0], z: ap.tower[1], n: 'Đài chỉ huy', max: 5 },
+      ...(ap.tower ? [{ x: ap.tower[0], z: ap.tower[1], n: 'Đài chỉ huy', max: 5 }] : []),
     ];
-    this.stands = ap.stands;
+    this.stands = ap.stands.map((s) => ({ x: s.x, z: s.z, ref: s.ref }));
     this.taxiNames = ap.taxi
       .filter((t) => t.ref && Math.hypot(t.pts[0][0] - t.pts.at(-1)[0], t.pts[0][1] - t.pts.at(-1)[1]) > 160)
       .map((t) => {
@@ -153,6 +165,11 @@ export class FlightMap {
           p = t.pts[(t.pts.length >> 1) - 1];
         return { n: t.ref, x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2 };
       });
+    for (const p of [...this.places, ...this.stands, ...this.taxiNames]) {
+      p.lx = p.x;
+      p.lz = p.z;
+    }
+    this.relocate();
     return {
       area: poly([ap.boundary]),
       apron: poly(ap.aprons),
@@ -162,6 +179,31 @@ export class FlightMap {
       ),
       bld: poly([...ap.terminals.map((t) => t.pts), ...ap.hangars]),
     };
+  }
+
+  /** Tính lại vị trí các địa điểm theo gốc toạ độ hiện hành. */
+  relocate() {
+    if (!this.places) return;
+    const { off } = this.world.site;
+    for (const p of [...this.places, ...this.stands, ...this.taxiNames]) {
+      p.x = p.lx + off.x;
+      p.z = p.lz + off.z;
+    }
+  }
+  /** Gốc toạ độ vừa được dời. */
+  onShift(shift) {
+    const q = { x: 0, z: 0 };
+    for (const t of this.trail) {
+      q.x = t[0];
+      q.z = t[1];
+      shift.point(q);
+      t[0] = q.x;
+      t[1] = q.z;
+    }
+    if (this.sel && !this.sel.ils) shift.point(this.sel);
+    shift.point(this.view);
+    this.relocate();
+    this.dirty = true;
   }
 
   // ---------- Mở, đóng ----------
@@ -293,7 +335,7 @@ export class FlightMap {
         l = Math.hypot(dx, dz) || 1;
       for (let s = 0; s <= l; s += 28)
         for (const o of [-140, -112, -84, -56, -28, 0, 28, 56, 84, 112, 140])
-          h = Math.max(h, this.world.obstacles.at(a.x + (dx * s - dz * o) / l, a.z + (dz * s + dx * o) / l));
+          h = Math.max(h, this.world.heightAt(a.x + (dx * s - dz * o) / l, a.z + (dz * s + dx * o) / l));
       a = b;
     }
     return h;
@@ -334,14 +376,16 @@ export class FlightMap {
     );
     // đường bay lúc đang vòng chưa thẳng ngay, nên chừa thêm khoảng trống 60 m
     const top = this.tallest(way),
-      low = top > 40 && ap.sel.alt * FT - FIELD_ELEV < top + 60,
-      safe = Math.ceil((top + FIELD_ELEV + 60) / FT / 250) * 250;
+      { elev } = this.g.env,
+      ilsAlt = ap.runway.airport.level(ILS_ALT),
+      low = top > 40 && ap.sel.alt * FT - elev < top + 60,
+      safe = Math.ceil((top + elev + 60) / FT / 250) * 250;
     ui.set(
       'mapHint',
       low
         ? `Trên đường có nhà cao ${num(top / FT)} ft. Đặt độ cao từ ${num(safe)} ft.`
-        : t.ils && ap.sel.alt > ILS_ALT
-          ? `Đặt độ cao ${num(ILS_ALT)} ft trở xuống để bắt được tia ILS.`
+        : t.ils && ap.sel.alt > ilsAlt
+          ? `Đặt độ cao ${num(ilsAlt)} ft trở xuống để bắt được tia ILS.`
           : active && !ap.engaged
             ? air
               ? 'Bật AP để máy bay tự bay tới.'
@@ -350,7 +394,7 @@ export class FlightMap {
               ? 'Khi vào trục đường băng, bấm ILS để hạ cánh.'
               : '',
     );
-    ui.cls('mapHint', 'warn', low || (!!t.ils && ap.sel.alt > ILS_ALT));
+    ui.cls('mapHint', 'warn', low || (!!t.ils && ap.sel.alt > ilsAlt));
     $('mapGo').hidden = active;
     $('mapStop').hidden = !active;
     $('mapDrop').hidden = active;
@@ -409,25 +453,28 @@ export class FlightMap {
     const v = this.mini,
       { ac } = this.g;
     if (!this.size(this.miniCv, v)) return;
+    v.bound(this.world.site.off, ac.pos);
     v.moveTo(ac.pos.x, ac.pos.z);
     v.mpp = (this.miniHalf * 2) / v.w;
     v.rot = -ac.d.psi;
     const g = this.miniCv.getContext('2d');
     this.scene(g, v, true);
-    // chữ chạy quanh khung: B chỉ hướng bắc, SGN chỉ về sân bay khi sân bay ở ngoài khung
+    // chữ chạy quanh khung: B chỉ hướng bắc, mã IATA chỉ về sân bay khi sân bay ở ngoài khung
     const edge = (s, a, col, px, pad) => {
       const r = v.w / 2 - pad,
         k = Math.min(r / Math.abs(Math.cos(a) || 1e-6), r / Math.abs(Math.sin(a) || 1e-6));
       this.label(g, s, v.w / 2 + Math.cos(a) * k, v.h / 2 + Math.sin(a) * k, col, px, 'center');
     };
     edge('B', v.rot - Math.PI / 2, '#ff8a70', 12, 11);
-    const [x, y] = v.toScreen(0, 0);
-    if (x < 0 || y < 0 || x > v.w || y > v.h) edge('SGN', Math.atan2(y - v.h / 2, x - v.w / 2), COL.ils, 11, 17);
+    const site = this.g.ap.runway.airport,
+      [x, y] = v.toScreen(site.off.x, site.off.z);
+    if (x < 0 || y < 0 || x > v.w || y > v.h) edge(site.iata, Math.atan2(y - v.h / 2, x - v.w / 2), COL.ils, 11, 17);
   }
   drawBig() {
     const v = this.view,
       { ac } = this.g;
     if (!this.fit()) return;
+    v.bound(this.world.site.off, ac.pos);
     if (this.follow) v.moveTo(ac.pos.x, ac.pos.z);
     v.rot = this.headingUp ? -ac.d.psi : 0;
     const g = this.cv.getContext('2d');
@@ -438,7 +485,8 @@ export class FlightMap {
     const { ac, ap, traffic } = this.g,
       m = v.mpp,
       S = this.shapes,
-      { near, far, core, mid } = this.img;
+      { near, far, core, mid } = this.img,
+      { off } = this.world.site;
     g.setTransform(v.k, 0, 0, v.k, 0, 0);
     g.fillStyle = '#142235';
     g.fillRect(0, 0, v.w, v.h);
@@ -451,13 +499,15 @@ export class FlightMap {
     g.scale(1 / m, 1 / m);
     g.translate(-v.x, -v.z);
     const reach = Math.hypot(v.w, v.h) * 0.5 * m,
-      out = Math.max(Math.abs(v.x), Math.abs(v.z)) + reach;
+      out = Math.max(Math.abs(v.x - off.x), Math.abs(v.z - off.z)) + reach;
+    // ảnh vệ tinh và hình vẽ sân bay nằm trong hệ riêng của sân bay
+    g.translate(off.x, off.z);
     if (far && out > NEAR / 2) g.drawImage(far, -FAR / 2, -FAR / 2, FAR, FAR);
     if (mid && out > NEAR / 2) g.drawImage(mid, -FAR / 4, -FAR / 4, FAR / 2, FAR / 2);
     if (near && (m > 14 || out > NEAR / 4 || !core)) g.drawImage(near, -NEAR / 2, -NEAR / 2, NEAR, NEAR);
     if (core && m <= 14) g.drawImage(core, -NEAR / 4, -NEAR / 4, NEAR / 2, NEAR / 2);
     g.fillStyle = 'rgba(9, 18, 31, 0.3)';
-    g.fillRect(v.x - reach, v.z - reach, reach * 2, reach * 2);
+    g.fillRect(v.x - off.x - reach, v.z - off.z - reach, reach * 2, reach * 2);
     // sân bay
     if (m < 45) {
       g.fillStyle = 'rgba(70, 92, 84, 0.55)';
@@ -475,13 +525,15 @@ export class FlightMap {
       g.fillStyle = '#b9c6d6';
       g.fill(S.bld);
     }
-    for (const r of RUNWAYS) {
+    g.translate(-off.x, -off.z);
+    const runways = this.g.airports.list.flatMap((a) => a.runways);
+    for (const r of runways) {
       g.lineCap = 'butt';
       g.strokeStyle = '#f3f5f7';
-      g.lineWidth = Math.max(RUNWAY_WIDTH + 2 * m, 4 * m);
+      g.lineWidth = Math.max(r.width + 2 * m, 4 * m);
       this.path(g, [r.a, r.b]);
       g.strokeStyle = '#20262e';
-      g.lineWidth = Math.max(RUNWAY_WIDTH, 2 * m);
+      g.lineWidth = Math.max(r.width, 2 * m);
       this.path(g, [r.a, r.b]);
     }
     // trục ILS của đường băng đang chọn
@@ -530,7 +582,7 @@ export class FlightMap {
         }
     }
     if (m < 20) // xa hơn nữa thì tên hai đường băng chồng lên nhau
-      for (const r of RUNWAYS)
+      for (const r of runways)
         for (const [i, p, s] of [
           [0, r.a, -1],
           [1, r.b, 1],

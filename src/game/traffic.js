@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RUNWAY_ENDS } from '../world/runways.js';
 import { parkedParts } from '../aircraft/a320.js';
 import { clamp, lerp, smoothstep } from '../sim/units.js';
 
@@ -21,9 +20,11 @@ export class Traffic {
     this.t = 0;
     this.rw = null;
   }
+  /** active: đầu đường băng người chơi đang dùng. Sân bay chỉ có một đường băng thì không có máy bay này. */
   start(active) {
-    this.rw = RUNWAY_ENDS.find((r) => r.name.slice(0, 2) === active.slice(0, 2) && r.name !== active);
+    this.rw = active.airport.ends.find((r) => r.name.slice(0, 2) === active.name.slice(0, 2) && r !== active) || null;
     this.t = 60;
+    this.group.visible = false;
   }
   update(dt) {
     if (!this.rw) return;
@@ -46,7 +47,7 @@ export class Traffic {
       pitch = lerp(0.095, 0, clamp(u / 4, 0, 1));
     }
     g.visible = along > -12500 && along < r.length - 60;
-    g.position.set(r.thr.x + r.dir.x * along, h + 3.38, r.thr.z + r.dir.z * along);
+    g.position.set(r.thr.x + r.dir.x * along, r.y + h + 3.38, r.thr.z + r.dir.z * along);
     g.rotation.set(pitch, -r.course, 0, 'YXZ');
   }
 }
