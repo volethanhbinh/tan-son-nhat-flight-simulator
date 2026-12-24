@@ -543,6 +543,17 @@ export function drawND(g, ac, ap, wind, range = 10) {
       g.restore();
     }
   }
+  // đường bay NAV đang theo
+  const legs = ap.navPath?.() || [];
+  if (legs.length) {
+    g.strokeStyle = C.green;
+    g.lineWidth = 2.5;
+    line(g, 0, 0, ...legs.flatMap((p) => P(p.x, p.z)));
+    const c = P(legs[0].x, legs[0].z);
+    g.beginPath();
+    g.arc(c[0], c[1], 7, 0, 7);
+    g.stroke();
+  }
   for (const w of WAYPOINTS) {
     const c = P(w.x, w.z);
     g.save();

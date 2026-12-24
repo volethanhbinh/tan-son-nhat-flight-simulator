@@ -1,5 +1,13 @@
-import { DEG, KT, FT, FPM, G, clamp, lerp, smoothstep, wrapPi, approach } from './units.js';
+import { DEG, KT, FT, FPM, G, NM, clamp, lerp, smoothstep, wrapPi, approach } from './units.js';
 import { Engine } from './aircraft.js';
+
+/** Điểm nằm trên trục tiếp cận, cách ngưỡng out dặm và lệch phải off mét. */
+export const ilsPoint = (rw, out = 8, off = 0) => ({
+  x: rw.thr.x - rw.dir.x * out * NM + rw.right.x * off,
+  z: rw.thr.z - rw.dir.z * out * NM + rw.right.z * off,
+});
+const BASE_OUT = 11,
+  BASE_OFF = 3.5 * NM;
 
 /** Autopilot + Autothrust + ILS/autoland. */
 export class Autopilot {
@@ -17,6 +25,7 @@ export class Autopilot {
     this.leverOut = 0;
     this.ils = null;
     this.runway = null;
+    this.nav = null;
     this.retard = false;
     this.flare = false;
     this.events = [];
@@ -65,7 +74,7 @@ export class Autopilot {
     this.engaged = true;
     this.flare = false;
     this.retard = false;
-    if (this.mode.lat !== 'LOC') {
+    if (this.mode.lat !== 'LOC' && !(this.mode.lat === 'NAV' && this.nav)) {
       this.mode.lat = 'HDG';
       this.sel.hdg = Math.round(ac.d.hdg) || 360;
     }
@@ -106,6 +115,7 @@ export class Autopilot {
   setHdg(v) {
     this.sel.hdg = ((Math.round(v) % 360) + 360) % 360;
     if (this.mode.lat !== 'LOC') this.mode.lat = 'HDG';
+    this.nav = null;
   }
   setAlt(v) {
     this.sel.alt = clamp(v, 500, 39000);
@@ -114,6 +124,100 @@ export class Autopilot {
   setVs(v) {
     this.sel.vs = clamp(v, -6000, 6000);
     if (this.mode.vert !== 'GS') this.mode.vert = 'VS';
+  }
+
+  // ---------- Dẫn đường (NAV) ----------
+  /** Bay tới { x, z, n }, hoặc { ils: true, n } để ra trục tiếp cận của đường băng đang chọn. */
+  setNav(p) {
+    if (this.mode.armLoc || this.mode.lat === 'LOC') this.toggleApproach();
+    this.nav = { ...p, phase: '', side: 0, close: false, away: false, told: false };
+    this.mode.lat = 'NAV';
+  }
+  clearNav(ac) {
+    this.nav = null;
+    if (this.mode.lat !== 'NAV') return;
+    this.mode.lat = 'HDG';
+    this.sel.hdg = Math.round(ac.d.hdg) % 360;
+  }
+  /** Các điểm còn phải đi qua, để vẽ lên bản đồ và ND. */
+  navPath() {
+    const n = this.nav,
+      rw = this.runway;
+    if (!n) return [];
+    if (!n.ils) return [n];
+    const end = [rw.thr];
+    if (n.phase !== 'final') end.unshift(ilsPoint(rw));
+    if (n.phase === 'base') end.unshift(ilsPoint(rw, BASE_OUT, n.side * BASE_OFF));
+    return end;
+  }
+  /** Sai lệch hướng để bay thẳng tới p; null khi đã tới. */
+  steer(p, ac) {
+    const n = this.nav,
+      d = ac.d,
+      dx = p.x - ac.pos.x,
+      dz = p.z - ac.pos.z,
+      dist = Math.hypot(dx, dz),
+      e = wrapPi(Math.atan2(dx, -dz) - d.track),
+      ahead = Math.abs(e) < 90 * DEG,
+      R = Math.max(1200, (d.gs * d.gs) / (G * Math.tan(25 * DEG))),
+      side = Math.abs(Math.sin(e)) * dist;
+    if (dist < 700 || (n.close && !ahead)) return null;
+    n.close = ahead && dist < 1200;
+    // điểm nằm lọt trong vòng lượn thì vòng mãi cũng không tới: bay thẳng ra xa rồi mới quay lại
+    if (n.away) n.away = dist < 2.6 * R;
+    else n.away = (side > 500 || !ahead) && Math.hypot(Math.cos(e) * dist, side - R) < R * 0.95;
+    return n.away ? 0 : e;
+  }
+  /** Luật bám trục đường băng, dùng chung cho LOC và chặng cuối của NAV. */
+  trackCentre(d) {
+    const { ils, runway: rw } = this,
+      k = clamp(Math.abs(ils.dist) / 12000, 0, 1),
+      cut = clamp(ils.cross / lerp(330, 1100, k), -1, 1) * 35 * DEG;
+    return wrapPi(rw.course - cut - d.track);
+  }
+  navError(ac) {
+    const n = this.nav,
+      rw = this.runway,
+      d = ac.d,
+      done = (hdg) => {
+        this.events.push('nav-done');
+        this.lastNav = n.n;
+        this.nav = null;
+        this.mode.lat = 'HDG';
+        this.sel.hdg = ((Math.round(hdg) % 360) + 360) % 360;
+        return 0;
+      };
+    if (!n.ils) return this.steer(n, ac) ?? done(d.hdg);
+    const { cross, dist } = this.ils;
+    if (!n.phase) {
+      // đang ở phía ngoài thì vào thẳng, còn lại thì vòng ra chân đế cùng phía với máy bay
+      const c = ilsPoint(rw),
+        brg = Math.atan2(c.x - ac.pos.x, -(c.z - ac.pos.z)),
+        // đủ chỗ để quay mũi, hoặc mũi đã hướng sẵn vào sân bay
+        room = Math.hypot(c.x - ac.pos.x, c.z - ac.pos.z) > 5 * NM || Math.abs(wrapPi(rw.course - d.track)) < 60 * DEG;
+      n.phase = room && Math.abs(wrapPi(brg - rw.course)) < 60 * DEG ? 'join' : 'base';
+      n.side = Math.abs(cross) > NM ? Math.sign(cross) : rw.right.z < 0 ? 1 : -1; // mặc định phía bắc, tránh trung tâm
+    }
+    if (n.phase === 'base') {
+      const e = this.steer(ilsPoint(rw, BASE_OUT, n.side * BASE_OFF), ac);
+      if (e !== null) return e;
+      n.phase = 'final';
+    }
+    if (n.phase === 'join') {
+      const closing = -(ac.vel.x * rw.right.x + ac.vel.z * rw.right.z) * Math.sign(cross),
+        e = Math.abs(cross) < Math.max(300, closing * 15) ? null : this.steer(ilsPoint(rw), ac);
+      if (e !== null) return e;
+      n.phase = 'final';
+    }
+    if (dist < 0) return done(rw.hdgDeg);
+    let e = this.trackCentre(d);
+    // đang quay lưng lại sân bay và còn xa trục: luôn vòng về phía trục
+    if (Math.abs(e) > 90 * DEG && Math.abs(cross) > 3000) e = Math.abs(e) * Math.sign(cross);
+    if (!n.told && Math.abs(cross) < 300 && Math.abs(e) < 15 * DEG) {
+      n.told = true;
+      this.events.push('nav-ils');
+    }
+    return e;
   }
 
   update(dt, ac) {
@@ -155,6 +259,7 @@ export class Autopilot {
       if (Math.abs(ils.cross) < Math.max(150, closing * 15)) {
         m.lat = 'LOC';
         m.armLoc = false;
+        this.nav = null;
         this.events.push('loc');
       }
     }
@@ -166,11 +271,9 @@ export class Autopilot {
 
     // ---- Kênh ngang ----
     let err;
-    if (m.lat === 'LOC' && rw) {
-      const k = clamp(Math.abs(ils.dist) / 12000, 0, 1);
-      const cut = clamp(ils.cross / lerp(330, 1100, k), -1, 1) * 35 * DEG;
-      err = wrapPi(rw.course - cut - d.track);
-    } else err = wrapPi(this.sel.hdg * DEG - d.psi);
+    if (m.lat === 'LOC' && rw) err = this.trackCentre(d);
+    else if (m.lat === 'NAV' && this.nav && !ac.onGround) err = this.navError(ac);
+    else err = wrapPi(this.sel.hdg * DEG - d.psi);
     const lim = (d.raFt < 200 ? 8 : 25) * DEG;
     const want = clamp(Math.atan((V * 0.2 * err) / G), -lim, lim);
     this.bankCmd = approach(this.bankCmd, want, 6 * DEG, dt);

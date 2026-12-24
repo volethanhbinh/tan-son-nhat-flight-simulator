@@ -116,6 +116,31 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 18px; background: v
 body[data-view="cockpit"]:not([data-hud="full"], [data-touch]) :is(#strip, #apbox, #sys) { display: none; }
 body[data-hud="off"] #strip, body[data-hud="off"] #sys, body[data-hud="off"] #apbox, body[data-hud="off"] #coach { display: none; }
 
+/* ---- Bản đồ ---- */
+#hud #mini { position: absolute; top: 56px; right: 12px; width: 204px; height: 204px; padding: 0; overflow: hidden; background: var(--night); border: 2px solid rgba(190, 208, 228, 0.45); }
+#hud #mini:hover { border-color: var(--sun); }
+#mini canvas { display: block; width: 100%; height: 100%; }
+body[data-view="cockpit"]:not([data-hud="full"]) #mini, body[data-hud="off"] #mini, body[data-map] #mini, body[data-touch] #mini { display: none; }
+#map { position: absolute; inset: 56px 12px 12px; z-index: 1; pointer-events: auto; background: var(--night); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; box-shadow: 0 12px 50px rgba(0, 0, 0, 0.5); }
+#alerts, #caption { z-index: 2; } body[data-map] #coach { display: none; }
+#mapView { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; } #mapView:active { cursor: grabbing; }
+#map button { background-color: rgba(16, 31, 51, 0.9); } #map button:hover { background-color: #243a57; } #map button.primary { background-color: var(--sun); }
+#map button.on { background-color: var(--go); border-color: var(--go); color: #04210f; } #map button.arm { border-color: #22d9f0; color: #22d9f0; }
+.map-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.map-top b, .map-top span { background: rgba(11, 22, 37, 0.86); border-radius: 4px; padding: 9px 12px; } .map-top b { font: 700 13px var(--num); }
+.map-top span { color: #ffb02e; font-weight: 600; } .map-top span:empty { display: none; } .map-top button { margin-left: auto; }
+.map-tools { position: absolute; top: 58px; right: 10px; display: grid; gap: 6px; }
+#mapIn, #mapOut { font-size: 18px; padding: 9px 0; }
+.map-side { position: absolute; left: 10px; bottom: 10px; width: min(310px, calc(100% - 20px)); display: grid; gap: 8px; }
+#mapCard, .map-ap { background: rgba(11, 22, 37, 0.9); border-radius: 4px; padding: 12px; }
+#mapCard > b, #mapCard > span { display: block; } #mapCard > b { font-size: 16px; } #mapCard > span { color: var(--dim); font-variant-numeric: tabular-nums; }
+#mapHint { margin: 6px 0 0; } #mapHint:empty { display: none; } #mapHint.warn { color: #ffb02e; } #mapCard .pair { margin-top: 10px; }
+.map-ap { display: flex; align-items: center; gap: 6px; padding: 8px 10px; } .map-ap > button { padding: 9px 10px; font: 700 12px var(--num); } .map-ap .apsel { margin-left: auto; }
+.map-credit { position: absolute; right: 10px; bottom: 5px; font-size: 10px; color: #dfe6ee; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+body[data-touch] #map { inset: 0; border: 0; border-radius: 0; z-index: 3; } body[data-touch] :is(#alerts, #caption) { z-index: 4; } body[data-touch] #hCam span { display: none; }
+.map-top b { white-space: nowrap; }
+@media (max-width: 620px) { .map-top { flex-wrap: wrap; gap: 6px; } .map-top span { order: 3; } .map-tools { top: 98px; } }
+
 /* ---- Hộp thoại ---- */
 dialog { border: 0; border-radius: 6px; padding: 26px 28px; background: #101f33; color: var(--ink); width: min(440px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; box-shadow: 0 20px 80px rgba(0, 0, 0, 0.55); }
 dialog::backdrop { background: rgba(6, 12, 20, 0.5); }

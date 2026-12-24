@@ -11,6 +11,7 @@ Một sân bay, một máy bay.
 - **Buồng lái 3D**: PFD, ND, ECAM, FCU hoạt động, bấm và lăn chuột trực tiếp lên núm.
 - **Năm bài bay**: cất cánh, hạ cánh, từ bến đỗ, ngắm Sài Gòn, thử thách đêm mưa. Có huấn luyện viên nhắc từng bước và chấm điểm hạ cánh.
 - **Xem lại hạ cánh**: phát lại từ 20 giây trước đến 14 giây sau khi chạm đất với nhiều góc máy, quay chậm, tua, và ảnh khoe điểm để tải về hoặc chia sẻ.
+- **Bản đồ**: mini map ở góc màn hình; mở lớn bằng `Tab` để kéo, phóng to, chọn điểm đến cho autopilot tự bay tới hoặc ra điểm đón ILS.
 - Giờ trong ngày, bốn kiểu thời tiết, mây thể tích, gió tùy chỉnh. Chơi được bằng bàn phím, chuột, tay cầm, cảm ứng.
 
 ## Chạy trên máy
@@ -35,6 +36,7 @@ Mở địa chỉ hiện ra trong cửa sổ lệnh. `npm test` chạy bộ ki�
 | Space, R | Phanh, đảo chiều lực đẩy |
 | Z, T, I | Autopilot, ga tự động, bắt ILS |
 | 1 đến 5, C | Góc nhìn |
+| Tab | Mở / đóng bản đồ |
 | Esc | Tạm dừng |
 
 Danh sách đầy đủ có trong game, mục "Phím điều khiển".

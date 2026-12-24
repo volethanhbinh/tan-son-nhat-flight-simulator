@@ -49,11 +49,26 @@
   <div id="hud" hidden>
     <div class="topbar">
       <button id="hPause" title="Tạm dừng (Esc)" aria-label="Tạm dừng">Dừng</button>
-      <button id="hCam" title="Đổi góc nhìn (C)">Góc nhìn: <b id="camName">Buồng lái</b></button>
+      <button id="hCam" title="Đổi góc nhìn (C)"><span>Góc nhìn: </span><b id="camName">Buồng lái</b></button>
+      <button id="hMap" title="Bản đồ (Tab)">Bản đồ</button>
       <button id="hSound" title="Bật/tắt âm thanh (M)" aria-pressed="true">Âm thanh</button>
       <button id="hHelp" title="Phím điều khiển (H)">Phím</button>
     </div>
     <div id="coach" aria-live="polite"><span id="coachStep"></span><p id="coachText"></p></div>
+    <button id="mini" title="Mở bản đồ lớn (Tab)" aria-label="Mở bản đồ lớn"><canvas></canvas></button>
+    <section id="map" hidden aria-label="Bản đồ">
+      <canvas id="mapView"></canvas>
+      <div class="map-top"><b id="mapFlt"></b><span id="mapWarn"></span><button id="mapClose" title="Đóng bản đồ (Tab)">Đóng</button></div>
+      <div class="map-tools"><button id="mapIn" aria-label="Phóng to">+</button><button id="mapOut" aria-label="Thu nhỏ">−</button><button id="mapMe">Về máy bay</button><button id="mapRot">Bắc ở trên</button><button id="mapIls">Điểm đón ILS</button></div>
+      <div class="map-side">
+        <div id="mapCard" hidden>
+          <b id="mapName"></b><span id="mapInfo"></span><p id="mapHint"></p>
+          <div class="pair"><button class="primary" id="mapGo">Bay tới đây</button><button id="mapStop">Hủy dẫn đường</button><button id="mapDrop">Bỏ chọn</button></div>
+        </div>
+        <div class="map-ap"><button id="mapAp" data-cmd="KeyZ">AP</button><button id="mapLoc" data-cmd="KeyI">ILS</button><div class="apsel" data-k="alt"><span>ALT</span><button data-d="-1">−</button><b id="mapAlt"></b><button data-d="1">+</button></div></div>
+      </div>
+      <small class="map-credit">© OpenStreetMap contributors · Sentinel-2 cloudless by EOX</small>
+    </section>
     <div id="alerts" aria-live="assertive"></div>
     <div id="caption" aria-live="polite"></div>
     <div id="tip" hidden></div>

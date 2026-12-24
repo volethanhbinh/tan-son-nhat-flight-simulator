@@ -5,6 +5,7 @@ import { WEATHER, MISSIONS, KEYS, CAMERAS } from '../game/config.js';
 import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
 import { FPM, clamp } from '../sim/units.js';
 import { landingCard, cardFile } from './share.js';
+import { FlightMap } from './map.js';
 
 const $ = (id) => document.getElementById(id);
 /** Tên nút tương ứng trên màn hình cảm ứng. */
@@ -30,6 +31,7 @@ const TOUCH_NAMES = {
   R: 'Reverse',
   Space: 'Phanh',
   C: 'Góc nhìn',
+  Tab: 'Bản đồ',
   U: 'Đẩy lùi',
 };
 const pad = (n, k) => String(Math.round(n)).padStart(k, '0');
@@ -48,6 +50,7 @@ export class UI {
     this.buildDialogs();
     this.buildReplay();
     this.buildTouch();
+    this.map = new FlightMap(game, this);
   }
   set(id, v) {
     if (this.cache.get(id) === v) return;
@@ -79,6 +82,7 @@ export class UI {
 
   state(s) {
     this.el.dataset.state = s;
+    if (s !== 'fly') this.map.close();
     $('menu').hidden = s !== 'menu';
     $('hud').hidden = s === 'menu' || s === 'loading' || s === 'replay';
     $('replay').hidden = s !== 'replay';
@@ -328,6 +332,7 @@ export class UI {
       this.capT -= dt;
       if (this.capT <= 0) $('caption').classList.remove('on');
     }
+    this.map.update(dt);
     this.tAcc += dt;
     if (this.tAcc < 0.07) return;
     this.tAcc = 0;
@@ -407,7 +412,7 @@ export class UI {
     this.cls('apIls', 'on', ap.mode.lat === 'LOC');
     this.cls('apIls', 'arm', ap.mode.armLoc);
     this.set('selSpd', String(Math.round(ap.sel.spd)));
-    this.set('selHdg', pad(ap.sel.hdg, 3));
+    this.set('selHdg', ap.mode.lat === 'NAV' ? 'NAV' : pad(ap.sel.hdg, 3));
     this.set('selAlt', String(Math.round(ap.sel.alt)));
     this.set('selVs', ap.mode.vert === 'VS' ? (ap.sel.vs > 0 ? '+' : '') + ap.sel.vs : ap.mode.vert === 'GS' ? 'G/S' : '—');
   }

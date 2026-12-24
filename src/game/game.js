@@ -166,6 +166,7 @@ export class Game {
     this.setQuality(this.opt.quality);
     this.ui.loading(0.97, 'Đang biên dịch đồ họa…');
     await new Promise((r) => setTimeout(r, 0));
+    this.ui.map.prepare(this.world); // chạy nền, không chặn màn hình chính
     this.toMenu();
     this.frame(performance.now());
     this.ui.loading(1, 'Sẵn sàng');
@@ -296,6 +297,7 @@ export class Game {
     ap.setRunway(rw);
     ap.sel.hdg = Math.round(rw.hdgDeg);
     this.smoke.clear();
+    this.ui.map.reset();
     this.rec.reset();
     this.result = null;
     this.push = false;
@@ -428,6 +430,8 @@ export class Game {
     if (this.state === 'replay') return this.replay.cmd(c);
     if (this.state !== 'fly') return;
     const air = !ac.onGround;
+    if (c === 'Tab') return this.ui.map.toggle();
+    if (c === 'Escape' && this.ui.map.open) return this.ui.map.close();
     if (c === 'Escape' || c === 'KeyP') return this.pause();
     const cams = Object.keys(CAMERAS);
     if (/^(Digit|Numpad)[1-5]$/.test(c)) return this.setView(cams[+c.at(-1) - 1]);
@@ -546,10 +550,28 @@ export class Game {
     const ap = this.ap,
       s = ap.sel;
     this.audio.click();
+    if (k === 'hdg' && ap.mode.lat === 'NAV') s.hdg = Math.round(this.ac.d.hdg); // thoát NAV từ hướng đang bay
     if (k === 'spd') ap.setSpd(s.spd + d * 5);
     else if (k === 'hdg') ap.setHdg(s.hdg + d * 5);
     else if (k === 'alt') ap.setAlt(Math.round(s.alt / 100) * 100 + d * (s.alt >= 5000 + (d < 0 ? 1 : 0) ? 500 : 250));
     else if (k === 'vs') ap.setVs((ap.mode.vert === 'VS' ? s.vs : Math.round(this.ac.d.vs / FPM / 100) * 100) + d * 100);
+  }
+  /** Giao cho autopilot bay tới điểm chọn trên bản đồ. */
+  navTo(p) {
+    const { ac, ap, ui } = this;
+    if (this.state !== 'fly' || ac.crashed) return;
+    if (ap.engaged && ap.mode.vert === 'GS' && ac.d.raFt < 400) return ui.note('Đang hạ cánh tự động, không đổi điểm đến được');
+    ap.setNav(p);
+    this.audio.click();
+    if (!ac.onGround && !ap.engaged) ap.toggleAp(ac);
+    if (!ap.engaged) return ui.note(`Đã đặt điểm đến: ${p.n}. Lên cao trên 100 ft rồi bật autopilot`);
+    if (!ap.athr) ap.toggleAthr(ac);
+    ui.note(`Autopilot đang bay tới: ${p.n}`);
+  }
+  cancelNav() {
+    this.ap.clearNav(this.ac);
+    this.audio.click();
+    this.ui.note('Đã hủy dẫn đường, giữ hướng hiện tại');
   }
   /** Như "managed speed" của Airbus: ga tự động chọn tốc độ theo nấc cánh tà. */
   manageSpeed() {
@@ -754,6 +776,8 @@ export class Game {
         audio.apOff();
         ui.note('Autopilot đã ngắt');
       } else if (e === 'retard') audio.say('Retard. Retard.', { urgent: true });
+      else if (e === 'nav-done') ui.note(`Đã tới ${ap.lastNav}, giữ hướng hiện tại`);
+      else if (e === 'nav-ils') ui.note(`Đã vào trục đường băng ${ap.runway.name}. ${ui.isTouch ? 'Bấm ILS' : 'Nhấn I'} để hạ cánh`);
       else if (e === 'loc') ui.note('Đã bắt tia LOC');
       else if (e === 'gs') ui.note('Đã bắt tia G/S, đang xuống theo ILS');
     }
@@ -815,6 +839,7 @@ export class Game {
         this.boom();
         if ('speechSynthesis' in window) speechSynthesis.cancel();
         this.crashT = 0.001;
+        ui.map.close();
         if (this.view === 'cockpit' || this.view === 'wing') this.setView('chase');
       }
     }
@@ -874,6 +899,7 @@ export class Game {
   }
   showResult(fn) {
     this.state = 'result';
+    this.ui.map.close();
     this.input.enabled = false;
     this.audio.suspend();
     fn();

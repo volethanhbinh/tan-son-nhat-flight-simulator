@@ -163,7 +163,7 @@ const FREE = [
   {
     n: 'Về hạ cánh',
     t: ({ ap, ac }) =>
-      `Muốn hạ cánh: bay tới phía ${ap.runway.name.startsWith('25') ? 'đông' : 'tây'} sân bay khoảng 8 dặm ở 2.500 ft rồi nhấn ${k('I')}. Đường băng ${ap.runway.name} cách ${(Math.hypot(ac.pos.x - ap.runway.thr.x, ac.pos.z - ap.runway.thr.z) / NM).toFixed(1)} dặm.`,
+      `Muốn hạ cánh: bay tới phía ${ap.runway.name.startsWith('25') ? 'đông' : 'tây'} sân bay khoảng 8 dặm ở 2.500 ft rồi nhấn ${k('I')}, hoặc mở bản đồ ${k('Tab')} chọn Điểm đón ILS. Đường băng ${ap.runway.name} cách ${(Math.hypot(ac.pos.x - ap.runway.thr.x, ac.pos.z - ap.runway.thr.z) / NM).toFixed(1)} dặm.`,
     ok: ({ ap, ac }) => ap.mode.lat === 'LOC' || (ac.gearDown && ac.d.raFt < 2500),
   },
 ];
