@@ -74,5 +74,60 @@
       "Vị trí LANHI, SAPEN và đài VOR TSN (không có nguồn kèm theo)",
       "Chiều cao và biển tên nhà ga"
     ]
+  },
+  {
+    "icao": "VVDN",
+    "iata": "DAD",
+    "name": "Đà Nẵng",
+    "city": "Đà Nẵng",
+    "lat": 16.0439,
+    "lon": 108.199,
+    "elev": 10,
+    "landGain": 1.4,
+    "runways": [
+      {
+        "names": ["17L", "35R"],
+        "ends": [
+          [16.0603761, 108.1979752],
+          [16.0290513, 108.2025273]
+        ],
+        "width": 45,
+        "displaced": [0, 0],
+        "als": ["simple", "full"],
+        "gsOffset": [320, 320],
+        "gsSide": [-1, 1]
+      },
+      {
+        "names": ["17R", "35L"],
+        "ends": [
+          [16.0574221, 108.1963904],
+          [16.0301415, 108.2003587]
+        ],
+        "width": 45,
+        "displaced": [0, 0],
+        "als": ["simple", "simple"],
+        "gsOffset": [320, 320],
+        "gsSide": [1, -1]
+      }
+    ],
+    "defaultRunway": "35R",
+    "points": [{ "n": "DAN", "name": "Đài VOR Đà Nẵng", "kind": "vor", "lat": 16.0527992, "lon": 108.197998 }],
+    "terminals": {
+      "T1": { "h": 18, "sign": "NHÀ GA QUỐC NỘI · T1", "signWidth": 64 },
+      "T2": { "h": 22, "sign": "NHÀ GA QUỐC TẾ · T2", "signWidth": 64 }
+    },
+    "scenery": { "city": true, "sat": true },
+    "sources": {
+      "runways": "Hai đầu và bề rộng: OpenStreetMap contributors, ODbL 1.0",
+      "scenery": "OpenStreetMap contributors (ODbL 1.0); Sentinel-2 cloudless by EOX (CC BY 4.0)",
+      "elev": "OurAirports (phạm vi công cộng): 33 ft",
+      "points": "Đài VOR/DME DAN: OurAirports (phạm vi công cộng)"
+    },
+    "simulated": [
+      "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
+      "PAPI và đèn tiếp cận",
+      "Ngưỡng dời để bằng 0: OpenStreetMap và OurAirports lệch nhau 150 đến 300 m ở băng 17L/35R, chưa xác nhận",
+      "Chiều cao và biển tên nhà ga"
+    ]
   }
 ]

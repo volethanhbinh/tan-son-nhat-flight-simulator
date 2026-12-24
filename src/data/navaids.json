@@ -1,0 +1,17 @@
+{
+  "source": "OurAirports (phạm vi công cộng), https://ourairports.com/data/",
+  "navaids": [
+    {"n": "BMT", "name": "Buôn Ma Thuột", "kind": "vor", "lat": 12.6665, "lon": 108.123},
+    {"n": "CAB", "name": "Cát Bi", "kind": "vor", "lat": 20.8182, "lon": 106.728},
+    {"n": "CRA", "name": "Cam Ranh", "kind": "vor", "lat": 11.9944, "lon": 109.22},
+    {"n": "DIB", "name": "Điện Biên", "kind": "vor", "lat": 21.3961, "lon": 103.004},
+    {"n": "HUE", "name": "Phú Bài", "kind": "vor", "lat": 16.4011, "lon": 107.703},
+    {"n": "NAH", "name": "Nam Hà", "kind": "vor", "lat": 20.3872, "lon": 106.118},
+    {"n": "NOB", "name": "Nội Bài", "kind": "vor", "lat": 21.213, "lon": 105.835},
+    {"n": "PCA", "name": "Phù Cát", "kind": "vor", "lat": 13.9572, "lon": 109.043},
+    {"n": "PHT", "name": "Phan Thiết", "kind": "vor", "lat": 10.9278, "lon": 108.07},
+    {"n": "PK", "name": "Pleiku", "kind": "ndb", "lat": 14.0067, "lon": 108.009},
+    {"n": "VIN", "name": "Vinh", "kind": "vor", "lat": 18.7341, "lon": 105.668},
+    {"n": "VTV", "name": "Vũng Tàu", "kind": "vor", "lat": 10.3742, "lon": 107.091}
+  ]
+}

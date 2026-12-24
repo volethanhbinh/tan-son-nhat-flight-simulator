@@ -172,7 +172,58 @@ const FREE = [
   },
 ];
 
-const SETS = { takeoff: TAKEOFF, landing: LANDING, storm: LANDING, taxi: TAXI, free: FREE };
+const left = (ap) => (ap.plan?.left || 0) / NM;
+/** Bay chặng: cất cánh bằng tay, autopilot bay đường dài, người chơi thả càng và cánh tà khi tới nơi. */
+const ROUTE = [
+  ...TAKEOFF.slice(0, 5),
+  {
+    n: 'Bật autopilot',
+    t: ({ ap, d }) =>
+      d.raFt < 400
+        ? 'Giữ mũi khoảng 15 độ và lên tiếp.'
+        : ap.engaged
+          ? `Nhấn ${k('T')} bật ga tự động để autopilot giữ tốc độ theo lộ trình.`
+          : `Nhấn ${k('Z')} để autopilot bay theo lộ trình, rồi ${k('T')} bật ga tự động.`,
+    ok: ({ ap }) => ap.engaged && ap.athr,
+  },
+  {
+    n: 'Thu cánh tà',
+    t: ({ d }) =>
+      d.raFt < 1500
+        ? 'Autopilot đang leo. Trên 1.500 ft máy bay sẽ tăng tốc, khi đó mới thu cánh tà.'
+        : `Khi tốc độ trên ${r5(d.sSpeed)} kt, nhấn ${k('V')} để thu hết cánh tà. Hiện tại ${Math.round(d.ias)} kt.`,
+    ok: ({ ac }) => ac.flapLever === 0,
+  },
+  {
+    n: 'Bay đường dài',
+    t: ({ ap }) =>
+      ap.plan?.on && ap.plan.arriving && ap.mode.vert === 'DES'
+        ? `Autopilot đang hạ độ cao xuống ${ap.plan.to.name}, còn khoảng ${Math.round(left(ap) + 8)} dặm. Nhấn ${k('X')} để tua tới khi còn 20 dặm, sau đó sẽ cần thả cánh tà và càng.`
+        : ap.plan?.on
+        ? `Autopilot đang bay tới ${ap.plan.to.name}, còn khoảng ${Math.round(left(ap) + 8)} dặm. Trên 10.000 ft nhấn ${k('X')} để tua nhanh. Xem cả chặng trong bản đồ ${k('Tab')}.`
+        : `Bạn đang tự chọn hướng. Mở bản đồ ${k('Tab')} rồi bấm Theo lộ trình để autopilot bay tiếp.`,
+    ok: ({ ap }) => ap.plan?.arriving && ap.plan.left < 13 * NM,
+  },
+  {
+    n: 'Giảm tốc',
+    t: ({ d }) =>
+      d.ias > 228
+        ? `Sắp tới nơi, autopilot đang giảm tốc. Dưới 228 kt sẽ thả cánh tà nấc 1. Hiện tại ${Math.round(d.ias)} kt.`
+        : `Nhấn ${k('F')} để thả cánh tà nấc 1.`,
+    ok: ({ ac }) => ac.flapLever >= 1,
+  },
+  {
+    n: 'Chờ bắt ILS',
+    t: ({ d, ac }) =>
+      ac.flapLever < 2 && d.ias < 198
+        ? `Nhấn ${k('F')} để thả cánh tà nấc 2.`
+        : 'Autopilot đang ra trục đường băng và sẽ tự bắt ILS.',
+    ok: ({ ap }) => ap.mode.lat === 'LOC' && ap.ils?.dist < 9.5 * NM,
+  },
+  ...LANDING.slice(1),
+];
+
+const SETS = { takeoff: TAKEOFF, landing: LANDING, storm: LANDING, taxi: TAXI, free: FREE, route: ROUTE };
 
 export class Coach {
   start(mission) {
@@ -211,7 +262,7 @@ export class Coach {
       return null;
     }
     // autoland: không cần nhắc kéo cần
-    if (ap.engaged && this.steps === LANDING && this.i >= 4 && !ac.onGround)
+    if (ap.engaged && (s === LANDING[4] || s === LANDING[5]) && !ac.onGround)
       return {
         n: 'Tự động hạ cánh',
         t:

@@ -4,7 +4,7 @@ import { makeDetailNoise, canvas, canvasTex } from '../gfx/textures.js';
 import { makeWeatherMap } from '../gfx/noise.js';
 import { Airport } from './airports.js';
 import { loadCity, emptyCity, buildCity, ObstacleGrid } from './city.js';
-import { buildGround, buildRoads, buildWater, makeCityLightMap } from './ground.js';
+import { buildGround, buildRoads, buildWater, buildSea, makeCityLightMap, placeCountry, COUNTRY } from './ground.js';
 import { buildAirport, LightSet, streetLamps } from './airport.js';
 
 function loadTexture(url, aniso) {
@@ -30,7 +30,23 @@ function plainTexture() {
   g.fillRect(0, 0, 16, 16);
   return canvasTex(c, { aniso: 1 });
 }
+/** Tải ảnh nền cả nước một lần, chỉ khi cần tới (bay chặng hoặc bay xa sân bay). */
+let countryJob = null;
+export const loadCountry = () =>
+  (countryJob ||= loadTexture(`${import.meta.env.BASE_URL}data/VN/sat.jpg`, 8)
+    .then((t) => {
+      COUNTRY.tex.value = t;
+      COUNTRY.on.value = 1;
+      return t;
+    })
+    .catch(() => {
+      countryJob = null; // thiếu ảnh nền vẫn bay được, lần sau thử lại
+      return null;
+    }));
+const shared = {}; // kết cấu giống nhau ở mọi sân bay
 const _p = new THREE.Vector3();
+const globals = new Set(Object.values(U));
+const isGlobal = (u) => globals.has(u);
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 
 /**
@@ -76,11 +92,43 @@ export class World {
     return this.paved(x - off.x, z - off.z);
   }
   /** Đặt cảnh theo gốc toạ độ hiện hành. */
-  relocate() {
+  relocate(frame) {
     const { off } = this.site;
+    placeCountry(frame, off);
     this.group.position.set(off.x, off.y, off.z);
     U.uBase.value.copy(this.group.position);
     this.towerPos.copy(this.towerLocal).add(this.group.position);
+  }
+
+  /** Dùng cảnh này làm cảnh đang hiện: bản đồ đèn trong shader là của riêng từng sân bay. */
+  activate() {
+    U.uLightMap.value = this.lightMap;
+    U.uCityMap.value = this.cityMap;
+  }
+  /** Giải phóng bộ nhớ đồ hoạ khi đã bay khỏi. Kết cấu dùng chung được giữ lại. */
+  dispose() {
+    const keep = new Set([shared.detail, COUNTRY.tex.value, U.uWeather.value]),
+      seen = new Set(),
+      drop = (o) => {
+        if (!o?.dispose || seen.has(o) || keep.has(o)) return;
+        seen.add(o);
+        o.dispose();
+      };
+    this.group.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      drop(o.geometry);
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!m) continue;
+        for (const v of Object.values(m)) if (v?.isTexture) drop(v);
+        for (const u of Object.values(m.ownUniforms || m.uniforms || {})) if (u?.value?.isTexture && !isGlobal(u)) drop(u.value);
+        drop(m);
+      }
+    });
+    for (const t of [this.satNear, this.satFar, this.lightMap, this.cityMap]) drop(t);
+    this.group.clear();
+    this.obstacles = new ObstacleGrid();
+    this.airport = this.city = this.houseLod = this.treeLod = null;
+    this.disposed = true;
   }
 
   async load(progress) {
@@ -120,15 +168,16 @@ export class World {
     this.satNear = near;
     this.satFar = far;
     await step(0.42, 'Đang tạo kết cấu bề mặt…');
-    this.detailU.value = makeDetailNoise();
-    U.uWeather.value = makeWeatherMap();
+    this.detailU.value = shared.detail ||= makeDetailNoise();
+    U.uWeather.value ||= makeWeatherMap();
     this.ground = buildGround(this, near, far);
     this.group.add(this.ground);
+    this.group.add(buildSea(this, city, near, far));
     this.group.add(buildWater(this, city, near));
     await step(0.52, `Đang trải đường phố ${site.area}…`);
     this.roads = buildRoads(this, city);
     this.group.add(this.roads);
-    makeCityLightMap(this.roadLists);
+    this.cityMap = makeCityLightMap(this.roadLists);
     const houses = city.bldHead.length / 2 + city.housePos.length / 2,
       unit = 10 ** Math.floor(Math.log10(houses || 1));
     await step(0.62, `Đang xây hơn ${(Math.floor(houses / unit) * unit).toLocaleString('vi-VN')} ngôi nhà…`);

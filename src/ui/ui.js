@@ -2,7 +2,8 @@ import { QUALITY } from '../gfx/pipeline.js';
 import { LIVERIES } from '../aircraft/livery.js';
 import { WEATHER, missionsAt, KEYS, CAMERAS } from '../game/config.js';
 import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
-import { FPM, clamp } from '../sim/units.js';
+import { planRoute } from '../world/routes.js';
+import { FPM, NM, clamp } from '../sim/units.js';
 import { landingCard, cardFile } from './share.js';
 import { FlightMap } from './map.js';
 
@@ -32,6 +33,7 @@ const TOUCH_NAMES = {
   C: 'Góc nhìn',
   Tab: 'Bản đồ',
   U: 'Đẩy lùi',
+  X: 'Tua',
 };
 const pad = (n, k) => String(Math.round(n)).padStart(k, '0');
 
@@ -68,9 +70,19 @@ export class UI {
     $('loadBar').style.width = Math.round(p * 100) + '%';
     $('loadText').textContent = t;
   }
+  /** Hiện lại màn hình chờ khi phải đổi cảnh. */
+  busy(on) {
+    if (!on) return this.loaded();
+    clearTimeout(this.loadT);
+    $('loadBar').style.background = '';
+    this.loading(0, 'Đang chuẩn bị…');
+    $('loadName').textContent = this.g.site.name;
+    $('loading').hidden = false;
+    $('loading').classList.remove('done');
+  }
   loaded() {
     $('loading').classList.add('done');
-    setTimeout(() => {
+    this.loadT = setTimeout(() => {
       $('loading').hidden = true;
     }, 800);
   }
@@ -108,16 +120,19 @@ export class UI {
         return b;
       }),
     );
-    group.push(() => {
+    const sync = () => {
       for (const b of box.children) b.setAttribute('aria-checked', String(b.dataset.v === get()));
-    });
+    };
+    // dựng lại cùng một dãy nút (đổi sân bay) thì thay hàm cũ
+    sync.box = id;
+    const k = group.findIndex((f) => f.box === id);
+    if (k < 0) group.push(sync);
+    else group[k] = sync;
   }
   buildMenu() {
     const g = this.g,
-      o = g.opt,
-      { site } = g;
-    $('menuName').textContent = site.name;
-    $('menuCode').textContent = `${site.icao} / ${site.iata}`;
+      o = g.opt;
+    this.buildSite();
     // chỉ có một sân bay thì chưa cần ô chọn
     $('rowAirport').hidden = g.airports.list.length < 2;
     this.seg(
@@ -126,43 +141,11 @@ export class UI {
       () => o.airport,
       (v) => g.openAirport(v),
     );
-    $('missions').replaceChildren(
-      ...missionsAt(site).map((m) => {
-        const b = document.createElement('button');
-        b.className = 'mission';
-        b.type = 'button';
-        b.setAttribute('role', 'radio');
-        b.dataset.v = m.id;
-        const t = document.createElement('b'),
-          d = document.createElement('span');
-        t.textContent = m.name;
-        d.textContent = m.desc;
-        b.append(t, d);
-        b.onclick = () => {
-          o.mission = m.id;
-          if (m.set) Object.assign(o, m.set);
-          g.save();
-          this.live();
-          this.syncMenu();
-        };
-        b.ondblclick = () => g.startFlight();
-        return b;
-      }),
-    );
     this.seg(
       'optLivery',
       Object.entries(LIVERIES).map(([k, l]) => [k, l.label || l.name]),
       () => o.livery,
       (v) => g.setLivery(v),
-    );
-    this.seg(
-      'optRunway',
-      site.ends.map((r) => [r.name, r.name]),
-      () => o.runway,
-      (v) => {
-        o.runway = v;
-        g.save();
-      },
     );
     this.seg(
       'optWeather',
@@ -193,6 +176,68 @@ export class UI {
     $('btnStart').onclick = () => g.startFlight();
     $('btnKeys').onclick = () => $('dlgKeys').showModal();
   }
+  /** Phần menu phụ thuộc sân bay đi, đến đang chọn. */
+  buildSite() {
+    const g = this.g,
+      o = g.opt,
+      { site, dest } = g;
+    $('menuName').textContent = $('loadName').textContent = site.name;
+    $('menuCode').textContent = `${site.icao} / ${site.iata}`;
+    $('missions').replaceChildren(
+      ...missionsAt(site, dest).map((m) => {
+        const b = document.createElement('button');
+        b.className = 'mission';
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.dataset.v = m.id;
+        const t = document.createElement('b'),
+          d = document.createElement('span');
+        t.textContent = m.name;
+        d.textContent = m.desc;
+        b.append(t, d);
+        b.onclick = () => {
+          o.mission = m.id;
+          if (m.set) Object.assign(o, m.set);
+          g.save();
+          this.live();
+          this.syncMenu();
+        };
+        b.ondblclick = () => g.startFlight();
+        return b;
+      }),
+    );
+    this.seg(
+      'optRunway',
+      site.ends.map((r) => [r.name, r.name]),
+      () => o.runway,
+      (v) => {
+        o.runway = v;
+        g.save();
+      },
+    );
+    if (dest) {
+      this.seg(
+        'optDest',
+        g.airports.list.filter((a) => a !== site).map((a) => [a.icao, a.name]),
+        () => o.dest,
+        (v) => g.setDest(v),
+      );
+      this.seg(
+        'optDestRunway',
+        dest.ends.map((r) => [r.name, r.name]),
+        () => o.destRunway,
+        (v) => {
+          o.destRunway = v;
+          g.save();
+        },
+      );
+      const p = planRoute(site, dest, site.defaultEnd, dest.defaultEnd);
+      $('routeInfo').textContent =
+        `Lộ trình: ${[site.iata, ...p.points.map((q) => q.name), dest.iata].join(' → ')}. ` +
+        `Khoảng ${Math.round(p.dist / NM)} dặm, bay ở ${p.cruise.toLocaleString('vi-VN')} ft.`;
+    }
+    this.syncMenu();
+  }
   live() {
     if (this.g.state === 'menu') {
       this.g.applyWeather();
@@ -203,6 +248,7 @@ export class UI {
     const o = this.g.opt;
     for (const b of $('missions').children) b.setAttribute('aria-checked', String(b.dataset.v === o.mission));
     for (const f of this.segs) f();
+    for (const e of document.querySelectorAll('[data-route]')) e.hidden = o.mission !== 'route';
     const liv = LIVERIES[o.livery] || LIVERIES.hcmut;
     $('liveryVal').textContent = `${liv.callsign} · ${liv.reg}`;
     $('optHour').value = o.hour;
@@ -222,6 +268,10 @@ export class UI {
     $('hPause').onclick = () => g.pause();
     $('hCam').onclick = () => {
       g.cmd('KeyC');
+      g.canvas.focus();
+    };
+    $('hWarp').onclick = () => {
+      g.cmd('KeyX');
       g.canvas.focus();
     };
     $('hSound').onclick = () => {
@@ -343,6 +393,8 @@ export class UI {
       if (this.capT <= 0) $('caption').classList.remove('on');
     }
     this.map.update(dt);
+    this.set('hWarp', 'Tua x' + this.g.warp.rate);
+    this.cls('hWarp', 'on', this.g.warp.rate > 1);
     this.tAcc += dt;
     if (this.tAcc < 0.07) return;
     this.tAcc = 0;
@@ -486,6 +538,7 @@ export class UI {
   }
   openPause() {
     for (const f of this.segs) f();
+    for (const e of document.querySelectorAll('[data-route]')) e.hidden = o.mission !== 'route';
     $('dlgPause').showModal();
   }
   result(r) {

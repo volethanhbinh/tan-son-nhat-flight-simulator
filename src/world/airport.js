@@ -541,7 +541,7 @@ export function buildAirport(world, data) {
     };
     for (const m of world.masts) glow(m[0], m[1], 110, 0.42);
     for (const s of data.stands) glow(s.x, s.z, 50, 0.1);
-    U.uLightMap.value = canvasTex(c, { aniso: 4 });
+    world.lightMap = canvasTex(c, { aniso: 4 });
   }
   return grp;
 }

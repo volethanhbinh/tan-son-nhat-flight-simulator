@@ -1,10 +1,15 @@
 import { ilsPoint } from '../sim/autopilot.js';
+import { NAVAIDS } from '../world/routes.js';
+import { loadCountry } from '../world/world.js';
+import { COUNTRY } from '../world/ground.js';
+import country from '../data/country.json' with { type: 'json' };
 import { FT, NM, RAD, clamp, lerp, wrap360 } from '../sim/units.js';
 
 const NEAR = 40960,
   FAR = 204800; // cạnh hai ảnh vệ tinh (m), cùng gốc với mặt đất 3D
 const MIN_MPP = 0.8,
-  MAX_MPP = 100; // mét mỗi điểm ảnh
+  MAX_MPP = 2600; // mét mỗi điểm ảnh: đủ thấy cả nước
+const AREA_MPP = 101; // xa hơn thế thì ẩn địa điểm quanh sân bay, chỉ còn sân bay và đài
 const ILS_ALT = 2500; // ft trên mặt sân, cao hơn thì ở điểm đón đã nằm trên tia G/S
 const COL = { plane: '#ffd84a', nav: '#43d67a', ils: '#ff7be6', trail: '#ffd84a', pin: '#f7a823', traffic: '#8fe3ff' };
 
@@ -18,7 +23,8 @@ export class MapView {
     this.bound({ x: 0, z: 0 }, { x: 0, z: 0 });
   }
   /** Vùng kéo được: quanh sân bay c, nới ra để luôn chứa máy bay p. */
-  bound(c, p) {
+  bound(c, p, box = null) {
+    if (box) return Object.assign(this, box);
     const m = FAR / 4;
     this.x0 = Math.min(c.x - m, p.x);
     this.x1 = Math.max(c.x + m, p.x);
@@ -99,6 +105,11 @@ export class FlightMap {
         this.view.moveTo(p.x, p.z);
       }
     });
+    $('mapAll').onclick = back(() => this.fitRoute());
+    $('mapPlan').onclick = back(() => {
+      game.followRoute();
+      this.sel = null;
+    });
     $('mapGo').onclick = back(() => {
       if (this.sel) game.navTo(this.sel);
     });
@@ -112,6 +123,10 @@ export class FlightMap {
 
   /** Thu nhỏ sẵn ảnh vệ tinh, để khi bay không phải giải nén lại ảnh gốc 4096 px. */
   async prepare(world) {
+    const old = this.img;
+    this.img = { country: old.country };
+    for (const k of ['far', 'near', 'core', 'mid']) old[k]?.close?.();
+    const mine = this.img;
     this.world = world;
     this.shapes = this.buildShapes(world.airport);
     const near = world.satNear.image,
@@ -119,9 +134,9 @@ export class FlightMap {
       make = async (k, src, crop, size) => {
         const o = { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' };
         try {
-          this.img[k] = await (crop ? createImageBitmap(src, ...crop, o) : createImageBitmap(src, o));
+          mine[k] = await (crop ? createImageBitmap(src, ...crop, o) : createImageBitmap(src, o));
         } catch {
-          if (!crop) this.img[k] = src; // trình duyệt cũ: dùng thẳng ảnh gốc
+          if (!crop) mine[k] = src; // trình duyệt cũ: dùng thẳng ảnh gốc
         }
         this.dirty = true;
       };
@@ -151,7 +166,7 @@ export class FlightMap {
         x: w.x,
         z: w.z,
         n: w.name,
-        max: MAX_MPP + 1,
+        max: AREA_MPP,
         mark: w.kind === 'lm' ? 'lm' : 'fix',
       })),
       ...ap.terminals.filter((t) => t.name).map((t) => ({ ...mid(t.pts), n: t.name, short: t.ref, max: 9 })),
@@ -169,6 +184,13 @@ export class FlightMap {
       p.lx = p.x;
       p.lz = p.z;
     }
+    // cả nước: sân bay, đài dẫn đường, tên quần đảo; mang vĩ độ, kinh độ
+    const home = new Set(this.world.local.points.map((p) => p.n));
+    this.wide = [
+      ...this.g.airports.list.map((a) => ({ n: a.name, short: a.iata, lat: a.rec.lat, lon: a.rec.lon, mark: 'ap', min: 45 })),
+      ...NAVAIDS.filter((p) => !home.has(p.n)).map((p) => ({ n: `${p.name} (${p.n})`, short: p.n, lat: p.lat, lon: p.lon, mark: 'fix', min: 0 })),
+      ...country.labels.map((p) => ({ n: p.n, lat: p.lat, lon: p.lon, mark: '', min: 0 })),
+    ];
     this.relocate();
     return {
       area: poly([ap.boundary]),
@@ -189,6 +211,12 @@ export class FlightMap {
       p.x = p.lx + off.x;
       p.z = p.lz + off.z;
     }
+    const { frame } = this.g.space,
+      { s, w, n, e } = country.box;
+    for (const p of this.wide) Object.assign(p, frame.toLocal(p.lat, p.lon));
+    const a = frame.toLocal(n, w),
+      b = frame.toLocal(s, e);
+    this.box = { x0: a.x, z0: a.z, x1: b.x, z1: b.z }; // ảnh cả nước theo gốc hiện hành
   }
   /** Gốc toạ độ vừa được dời. */
   onShift(shift) {
@@ -207,6 +235,37 @@ export class FlightMap {
   }
 
   // ---------- Mở, đóng ----------
+  /** Thu bản đồ cho thấy trọn đoạn đường còn lại; không có lộ trình thì thấy cả nước. */
+  fitRoute() {
+    const { ac, ap } = this.g,
+      v = this.view,
+      pts = ap.plan ? [ap.plan.from.off, ...ap.plan.points, ap.plan.to.off, ac.pos] : null,
+      xs = pts ? pts.map((p) => p.x) : [this.box.x0, this.box.x1],
+      zs = pts ? pts.map((p) => p.z) : [this.box.z0, this.box.z1],
+      x0 = Math.min(...xs),
+      x1 = Math.max(...xs),
+      z0 = Math.min(...zs),
+      z1 = Math.max(...zs);
+    loadCountry().then(() => this.countryImage());
+    this.follow = false;
+    this.headingUp = false;
+    $('mapRot').textContent = 'Bắc ở trên';
+    v.bound(null, null, this.box);
+    v.mpp = clamp(Math.max((x1 - x0) / (v.w - 120), (z1 - z0) / (v.h - 200)) * 1.05, 20, MAX_MPP);
+    v.moveTo((x0 + x1) / 2 + (v.w > 700 ? 50 * v.mpp : 0), (z0 + z1) / 2); // chừa chỗ cho cột nút bên phải
+  }
+  /** Bản thu nhỏ của ảnh cả nước cho canvas 2D. */
+  async countryImage() {
+    const t = COUNTRY.tex.value;
+    if (!t || this.img.country) return;
+    this.img.country = t.image;
+    try {
+      this.img.country = await createImageBitmap(t.image, { resizeWidth: 1820, resizeHeight: 2048, resizeQuality: 'high' });
+    } catch {
+      /* trình duyệt cũ: dùng thẳng ảnh gốc */
+    }
+    this.dirty = true;
+  }
   reset() {
     this.close();
     this.trail.length = 0;
@@ -226,7 +285,7 @@ export class FlightMap {
     this.fit();
     const { ac, ap } = this.g,
       far = Math.max(1800, Math.hypot(ac.pos.x - ap.runway.thr.x, ac.pos.z - ap.runway.thr.z));
-    this.view.mpp = clamp((far * 2.7) / Math.min(this.view.w, this.view.h), 3, 70);
+    this.view.mpp = clamp((far * 2.7) / Math.min(this.view.w, this.view.h), 3, ap.plan ? 1500 : 70);
     this.card();
     this.drawBig();
   }
@@ -303,8 +362,8 @@ export class FlightMap {
   pick(p, r) {
     let best = null,
       bd = r;
-    for (const q of [this.ilsTarget(), ...this.places]) {
-      if (q.max && this.view.mpp > q.max) continue;
+    for (const q of [this.ilsTarget(), ...this.places, ...this.wide.filter((p) => p.mark)]) {
+      if ((q.max && this.view.mpp > q.max) || this.view.mpp < q.min) continue;
       const w = this.pos(q),
         [x, y] = this.view.toScreen(w.x, w.z),
         d = Math.hypot(x - p.x, y - p.y);
@@ -332,10 +391,18 @@ export class FlightMap {
     for (const b of path) {
       const dx = b.x - a.x,
         dz = b.z - a.z,
-        l = Math.hypot(dx, dz) || 1;
-      for (let s = 0; s <= l; s += 28)
+        l = Math.hypot(dx, dz) || 1,
+        { off } = this.world.site;
+      for (let s = 0; s <= l; s += 28) {
+        // nhà chỉ có trong 17 km quanh sân bay: đoạn ở xa thì nhảy qua
+        const gap = Math.hypot(a.x + (dx * s) / l - off.x, a.z + (dz * s) / l - off.z) - 25000;
+        if (gap > 0) {
+          s += gap;
+          continue;
+        }
         for (const o of [-140, -112, -84, -56, -28, 0, 28, 56, 84, 112, 140])
           h = Math.max(h, this.world.heightAt(a.x + (dx * s - dz * o) / l, a.z + (dz * s + dx * o) / l));
+      }
       a = b;
     }
     return h;
@@ -356,9 +423,12 @@ export class FlightMap {
     ui.cls('mapLoc', 'arm', ap.mode.armLoc);
     ui.set('mapWarn', air && !ap.engaged ? 'Autopilot đang tắt, bạn vẫn đang tự lái' : '');
     ui.cls('mapMe', 'on', this.follow);
+    $('mapPlan').hidden = !ap.plan || (ap.plan.on && ap.plan.vert && ap.plan.spd);
+    ui.set('mapAll', ap.plan ? 'Cả chặng' : 'Cả nước');
     $('mapCard').hidden = !t;
     if (!t) return;
-    const path = active ? ap.navPath() : [this.pos(t)],
+    const plan = active && ap.plan?.on ? ap.plan : null, // đang bay theo lộ trình: thẻ nói về cả chặng
+      path = active ? ap.navPath() : [this.pos(t)],
       way = t.ils && active && path.length > 1 ? path.slice(0, -1) : path;
     let a = ac.pos,
       len = 0;
@@ -368,7 +438,7 @@ export class FlightMap {
     }
     const brg = Math.round(wrap360(Math.atan2(way[0].x - ac.pos.x, -(way[0].z - ac.pos.z)) * RAD)) % 360,
       min = len / d.gs / 60;
-    ui.set('mapName', t.n);
+    ui.set('mapName', plan ? `Đến ${plan.to.name}${plan.next ? ', qua ' + plan.next.name : ''}` : t.n);
     ui.set(
       'mapInfo',
       `${num(len / NM, 1)} dặm · hướng ${String(brg).padStart(3, '0')}°` +
@@ -382,7 +452,9 @@ export class FlightMap {
       safe = Math.ceil((top + elev + 60) / FT / 250) * 250;
     ui.set(
       'mapHint',
-      low
+      plan && !low
+        ? ''
+        : low
         ? `Trên đường có nhà cao ${num(top / FT)} ft. Đặt độ cao từ ${num(safe)} ft.`
         : t.ils && ap.sel.alt > ilsAlt
           ? `Đặt độ cao ${num(ilsAlt)} ft trở xuống để bắt được tia ILS.`
@@ -394,7 +466,7 @@ export class FlightMap {
               ? 'Khi vào trục đường băng, bấm ILS để hạ cánh.'
               : '',
     );
-    ui.cls('mapHint', 'warn', low || (!!t.ils && ap.sel.alt > ilsAlt));
+    ui.cls('mapHint', 'warn', low || (!plan && !!t.ils && ap.sel.alt > ilsAlt));
     $('mapGo').hidden = active;
     $('mapStop').hidden = !active;
     $('mapDrop').hidden = active;
@@ -404,11 +476,12 @@ export class FlightMap {
   update(dt) {
     const { ac } = this.g,
       l = this.trail.at(-1);
-    if (!l || Math.hypot(ac.pos.x - l[0], ac.pos.z - l[1]) > (ac.onGround ? 12 : 60)) {
+    if (!l || Math.hypot(ac.pos.x - l[0], ac.pos.z - l[1]) > (ac.onGround ? 12 : clamp(ac.pos.y * 0.1, 60, 700))) {
       this.trail.push([ac.pos.x, ac.pos.z]);
       if (this.trail.length > 4000) this.trail.splice(0, 1000);
     }
     if (!this.shapes) return;
+    if (!this.img.country && COUNTRY.tex.value) this.countryImage();
     if (this.open) {
       this.tBig += dt;
       this.tCard += dt;
@@ -474,7 +547,8 @@ export class FlightMap {
     const v = this.view,
       { ac } = this.g;
     if (!this.fit()) return;
-    v.bound(this.world.site.off, ac.pos);
+    v.bound(null, null, this.box);
+    if (v.mpp > 90 && !this.img.country) loadCountry().then(() => this.countryImage());
     if (this.follow) v.moveTo(ac.pos.x, ac.pos.z);
     v.rot = this.headingUp ? -ac.d.psi : 0;
     const g = this.cv.getContext('2d');
@@ -485,7 +559,7 @@ export class FlightMap {
     const { ac, ap, traffic } = this.g,
       m = v.mpp,
       S = this.shapes,
-      { near, far, core, mid } = this.img,
+      { near, far, core, mid, country: land } = this.img,
       { off } = this.world.site;
     g.setTransform(v.k, 0, 0, v.k, 0, 0);
     g.fillStyle = '#142235';
@@ -500,9 +574,13 @@ export class FlightMap {
     g.translate(-v.x, -v.z);
     const reach = Math.hypot(v.w, v.h) * 0.5 * m,
       out = Math.max(Math.abs(v.x - off.x), Math.abs(v.z - off.z)) + reach;
+    if (land && out > FAR / 2) {
+      const b = this.box;
+      g.drawImage(land, b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0);
+    }
     // ảnh vệ tinh và hình vẽ sân bay nằm trong hệ riêng của sân bay
     g.translate(off.x, off.z);
-    if (far && out > NEAR / 2) g.drawImage(far, -FAR / 2, -FAR / 2, FAR, FAR);
+    if (far && out > NEAR / 2) g.drawImage(far, -FAR / 2, -FAR / 2, FAR, FAR); // chồng lên ảnh cả nước, nét hơn
     if (mid && out > NEAR / 2) g.drawImage(mid, -FAR / 4, -FAR / 4, FAR / 2, FAR / 2);
     if (near && (m > 14 || out > NEAR / 4 || !core)) g.drawImage(near, -NEAR / 2, -NEAR / 2, NEAR, NEAR);
     if (core && m <= 14) g.drawImage(core, -NEAR / 4, -NEAR / 4, NEAR / 2, NEAR / 2);
@@ -612,7 +690,32 @@ export class FlightMap {
         if (!(mini && w.mark === 'fix')) this.label(g, w.n, p[0] + 9, p[1], '#fff', mini ? 10 : 12.5);
       } else this.label(g, m > 4 && w.short ? w.short : w.n, p[0], p[1], '#fff', 12, 'center');
     }
-    if (!mini) {
+    for (const w of this.wide) {
+      if (m < w.min || (mini && w.mark !== 'fix')) continue;
+      const p = at(w);
+      if (!seen(p)) continue;
+      if (!w.mark) {
+        if (m > 150) this.label(g, w.n, Math.min(p[0], this.view.w - 230), p[1], '#fff', 12.5, 'center');
+        continue;
+      }
+      g.fillStyle = w.mark === 'ap' ? '#fff' : COL.ils;
+      g.strokeStyle = '#0b1625';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      if (w.mark === 'ap') g.arc(p[0], p[1], 5.5, 0, 7);
+      else {
+        g.moveTo(p[0], p[1] - 5);
+        g.lineTo(p[0] + 5, p[1] + 4);
+        g.lineTo(p[0] - 5, p[1] + 4);
+        g.closePath();
+      }
+      g.fill();
+      g.stroke();
+      const on = legs.some((q) => q.n && q.n === w.short);
+      if (w.mark === 'ap') this.label(g, w.n, p[0] + 10, p[1], '#fff', 13.5);
+      else if (on || (!mini && m < 900)) this.label(g, m < 500 && !mini ? w.n : w.short, p[0] + 9, p[1], '#ffd0f6', mini ? 10 : 11.5);
+    }
+    if (!mini && m < 700) {
       const p = at(ilsPoint(rw));
       g.fillStyle = COL.ils;
       g.strokeStyle = '#0b1625';
@@ -627,7 +730,7 @@ export class FlightMap {
       g.stroke();
       if (seen(p)) this.label(g, 'Đón ILS ' + rw.name, p[0] + 12, p[1], '#ffd0f6', 12.5);
     }
-    if (traffic.group.visible) {
+    if (traffic.group.visible && m < 300) {
       const t = traffic.group.position,
         p = at(t);
       if (seen(p)) {
@@ -692,7 +795,7 @@ export class FlightMap {
     g.restore();
   }
   scaleBar(g, v) {
-    const nm = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20].findLast((q) => (q * NM) / v.mpp < 150) || 0.1,
+    const nm = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200].findLast((q) => (q * NM) / v.mpp < 150) || 0.1,
       w = (nm * NM) / v.mpp,
       narrow = v.w < 560, // màn hình dọc: góc dưới đã có thẻ thông tin
       x = narrow ? 16 : v.w - 16 - w,

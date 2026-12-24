@@ -1,0 +1,8 @@
+[
+  {
+    "from": "VVTS",
+    "to": "VVDN",
+    "via": ["BMT", "PK"],
+    "simulated": "Đài BMT, PK là thật (OurAirports), nhưng việc nối chúng thành đường bay này do game đặt, chưa đối chiếu với đường hàng không chính thức"
+  }
+]

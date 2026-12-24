@@ -66,8 +66,9 @@ async function image(name, [w, s, e, n], width, height) {
 // Ảnh vệ tinh: hệ toạ độ quanh điểm quy chiếu sân bay, vuông theo mét.
 const { lat0: LAT0, lon0: LON0, kx, kz: ky } = site.frame;
 const box = (half) => [LON0 - half / kx, LAT0 - half / ky, LON0 + half / kx, LAT0 + half / ky];
-await image('sat_near', box(20480), 4096, 4096);
-await image('sat_far', box(102400), 4096, 4096);
+// hai máy chủ khác nhau nên tải ảnh cùng lúc với bản đồ
+const images = Promise.all([image('sat_near', box(20480), 4096, 4096), image('sat_far', box(102400), 4096, 4096)]);
+images.catch(() => {}); // lỗi được báo ở cuối, sau khi bản đồ tải xong
 
 const A = area.airport,
   AB = area.airportBuildings;
@@ -94,4 +95,7 @@ await overpass(
   'water',
   `(way["natural"="water"](${area.water});relation["natural"="water"](${area.water});way["waterway"="riverbank"](${area.water}););out geom;`,
 );
+// sân bay ven biển: đường bờ biển để dựng mặt nước
+if (area.coast) await overpass('coast', `way["natural"="coastline"](${area.coast});out geom;`);
+await images;
 console.log(failed.length ? 'CÒN THIẾU: ' + failed.join(', ') + ' (chạy lại lệnh này để tải tiếp)' : 'Xong.');

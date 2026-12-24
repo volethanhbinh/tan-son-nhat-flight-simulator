@@ -1,7 +1,7 @@
 # Tân Sơn Nhất Flight Simulator
 
-Game mô phỏng lái Airbus A320 tại sân bay Tân Sơn Nhất (VVTS/SGN), chạy thẳng trên trình duyệt bằng WebGL 2.
-Một sân bay, một máy bay. Phần lõi đã sẵn sàng cho nhiều sân bay trong Việt Nam, xem [docs/ROADMAP.md](docs/ROADMAP.md).
+Game mô phỏng lái Airbus A320 giữa Tân Sơn Nhất (VVTS/SGN) và Đà Nẵng (VVDN/DAD), chạy thẳng trên trình duyệt bằng WebGL 2.
+Bay trọn chặng theo lộ trình bằng autopilot, có tua nhanh (phím X). Các sân bay khác trong Việt Nam sẽ thêm dần, xem [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Có gì trong game
 
@@ -45,6 +45,7 @@ Danh sách đầy đủ có trong game, mục "Phím điều khiển".
 
 - `src/sim/`: vật lý, fly-by-wire, autopilot (không phụ thuộc đồ họa, có test)
 - `src/world/`: hệ tọa độ, mặt đất, thành phố, sân bay
+- `src/data/routes.json`, `navaids.json`: lộ trình giữa các sân bay và đài dẫn đường ([OurAirports](https://ourairports.com/data/), phạm vi công cộng)
 - `src/data/airports.json`: hồ sơ các sân bay (đường băng, đài, điểm mốc, nguồn dữ liệu, phần mô phỏng)
 - `src/aircraft/`: mô hình A320, buồng lái, màn hình
 - `src/gfx/`: khí quyển, mây, hậu kỳ, hạt
@@ -55,8 +56,8 @@ Danh sách đầy đủ có trong game, mục "Phím điều khiển".
 
 Mã nguồn theo giấy phép [MIT](LICENSE). Dữ liệu và phông chữ có giấy phép riêng:
 
-- `city.binz` và `airport.json` trong `public/data/VVTS/`: bản đồ © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), giấy phép ODbL 1.0.
-- `sat_near.jpg` và `sat_far.jpg` trong `public/data/VVTS/`: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0.
+- `city.binz` và `airport.json` trong `public/data/<mã ICAO>/`: bản đồ © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), giấy phép ODbL 1.0.
+- `sat_near.jpg` và `sat_far.jpg` trong `public/data/<mã ICAO>/`, `public/data/VN/sat.jpg`: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0.
 - Phông chữ Be Vietnam Pro và B612 Mono: SIL Open Font License 1.1.
 
 Chi tiết về dữ liệu nằm ở [public/data/LICENSE.md](public/data/LICENSE.md). Dòng ghi nguồn ở cuối màn hình chính là điều kiện của giấy phép dữ liệu, hãy giữ lại khi phát hành.

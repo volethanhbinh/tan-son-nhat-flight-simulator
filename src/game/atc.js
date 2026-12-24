@@ -32,7 +32,7 @@ export function buildAtc({ livery, mission, runway, wdir, wind }) {
     vn = `gió ${wd} độ, ${ws} kt`,
     cs = liv.callsignSpeech,
     csVi = liv.callsign;
-  if (mission === 'takeoff')
+  if (mission === 'takeoff' || mission === 'route')
     return {
       en: `${cs}, ${wt}, runway ${spell(runway)}, cleared for takeoff.`,
       vi: `${csVi}, ${vn}, đường băng ${runway}, được phép cất cánh.`,

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { patch, U } from '../gfx/atmosphere.js';
 import { canvas, canvasTex } from '../gfx/textures.js';
+import country from '../data/country.json' with { type: 'json' };
 
 // Mọi lớp mặt đất đều nằm ở y = 0 và vẽ chồng theo thứ tự (không dùng depth test) nên không bao giờ bị z-fighting.
 export const ORDER = {
   base: -100,
+  sea: -97,
   water: -96,
   roadMinor: -95,
   roadMajor: -94,
@@ -54,6 +56,14 @@ function cameraGrid(half, n) {
         d = c + 1;
       idx.push(a, c, b, b, c, d);
     }
+  // bo tròn mép ngoài: nhìn từ trên cao, tấm vuông làm chân trời gãy góc
+  for (let i = 0; i < pos.length; i += 3) {
+    const r = Math.hypot(pos[i], pos[i + 2]);
+    if (r > half) {
+      pos[i] *= half / r;
+      pos[i + 2] *= half / r;
+    }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute(
@@ -67,17 +77,33 @@ function cameraGrid(half, n) {
   return g;
 }
 
+/** Ảnh nền cả nước, dùng chung cho mọi sân bay; hiện ra ở ngoài vùng ảnh riêng của sân bay. */
+export const COUNTRY = { tex: { value: null }, map: { value: new THREE.Vector4() }, on: { value: 0 }, box: country.box };
+/** Khớp ảnh cả nước với gốc toạ độ hiện hành. off: vị trí sân bay của cảnh trong hệ đó. */
+export function placeCountry(frame, off) {
+  const { s, w, n, e } = country.box,
+    a = frame.toLocal(s, w),
+    b = frame.toLocal(n, e),
+    kx = 1 / (b.x - a.x),
+    kz = 1 / (b.z - a.z);
+  COUNTRY.map.value.set(kx, kz, (off.x - a.x) * kx, (off.z - a.z) * kz);
+}
+
 export function buildGround(world, satNear, satFar) {
   const uniforms = {
     uNear: { value: satNear },
     uFar: { value: satFar },
     uDetail: world.detailU,
     uMask: { value: makeMask(world.airport) },
+    uLand: { value: world.site.rec.landGain || 0 }, // làm sáng rừng nhìn từ xa, vì ảnh vệ tinh của rừng rất tối
+    uCountry: COUNTRY.tex,
+    uCountryMap: COUNTRY.map,
+    uCountryOn: COUNTRY.on,
   };
   const mat = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.9 }), {
     key: 'ground',
     uniforms,
-    fPars: `uniform sampler2D uNear; uniform sampler2D uFar; uniform sampler2D uDetail; uniform sampler2D uMask; float gVeg; float gWater;
+    fPars: `uniform sampler2D uNear; uniform sampler2D uFar; uniform sampler2D uDetail; uniform sampler2D uMask; uniform sampler2D uCountry; uniform vec4 uCountryMap; uniform float uCountryOn; uniform float uLand; float gVeg; float gWater;
 vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = fract(sin(dot(bl,vec2(27.1,61.7)))*4375.)*1.2; float c = cos(a), s = sin(a); p = mat2(c,-s,s,c)*p; vec2 g = p/vec2(5.2,15.); g.x += floor(g.y)*.37; vec2 i = floor(g), f = fract(g); float r = fract(sin(dot(i,vec2(12.98,78.23)))*43758.5), r2 = fract(r*57.3); vec2 e = min(f,1.-f)*vec2(5.2,15.); gap = smoothstep(.25,.7,min(e.x,e.y*.7)); vec3 t = r<.34?vec3(1.02,1.,.96):r<.52?vec3(1.3,.74,.55):r<.64?vec3(.72,.95,1.25):r<.8?vec3(1.35):vec3(.62); return base*t*(.75+.4*r2); }`,
     fColor: /* glsl */ `
       vec2 un = vec2(lXZ.x/40960.+.5, .5-lXZ.y/40960.);
@@ -85,7 +111,11 @@ vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = 
       vec2 e = abs(un-.5)*2.; float kf = smoothstep(.93,.995,max(e.x,e.y));
       vec3 sn = texture2D(uNear,un).rgb, sf = texture2D(uFar,clamp(uf,.001,.999)).rgb;
       vec3 s = mix(sn,sf,kf);
+      float wide = 0.;
+      if(uCountryOn>.5){ vec2 ef = abs(uf-.5)*2.; wide = smoothstep(.9,.99,max(ef.x,ef.y)); s = mix(s, texture2D(uCountry,clamp(lXZ*uCountryMap.xy+uCountryMap.zw,.001,.999)).rgb, wide); }
       float dist = length(vWPos-cameraPosition);
+      float gain = mix(uLand,2.4,wide)*smoothstep(-.05,.1,(2.*s.g-s.r-s.b)/(s.r+s.g+s.b+.001))*(1.-exp(-dist/5200.))*smoothstep(200.,8000.,cameraPosition.y-uBase.y)*smoothstep(.12,.02,s.g);
+      s *= 1.+gain*vec3(.95,.9,.1);
       gVeg = smoothstep(.02,.2,(2.*s.g-s.r-s.b)/(s.r+s.g+s.b+.001));
       gWater = smoothstep(.05,.02,max(s.r,s.g))*smoothstep(-.02,.01,s.b-s.r);
       float near = exp(-dist/1500.), mid = exp(-dist/5200.);
@@ -107,7 +137,7 @@ vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = 
   mat.depthTest = true;
   mat.depthWrite = true;
   mat.depthFunc = THREE.AlwaysDepth;
-  const mesh = new THREE.Mesh(cameraGrid(160000, 72), mat);
+  const mesh = new THREE.Mesh(cameraGrid(180000, 72), mat);
   mesh.renderOrder = ORDER.base;
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -284,25 +314,37 @@ export function buildRoads(world, city) {
 }
 
 export function buildWater(world, city, satNear) {
-  const n = city.waterPts.length / 2;
+  return waterMesh(world, city.waterPts, city.waterIdx, 'water', ORDER.water, { uNear: { value: satNear } }, 'uniform sampler2D uNear;',
+    `vec3 sw = texture2D(uNear,vec2(lXZ.x/40960.+.5,.5-lXZ.y/40960.)).rgb; diffuseColor.rgb = mix(vec3(.055,.062,.042), sw*.6, .35);`);
+}
+/** Mặt biển (sân bay ven biển): màu theo ảnh vệ tinh, nằm dưới lớp sông hồ. */
+export function buildSea(world, city, satNear, satFar) {
+  return waterMesh(world, city.seaPts || [], city.seaIdx, 'sea', ORDER.sea, { uNear: { value: satNear }, uFar: { value: satFar } },
+    'uniform sampler2D uNear; uniform sampler2D uFar;',
+    `vec2 un = vec2(lXZ.x/40960.+.5,.5-lXZ.y/40960.), e = abs(un-.5)*2.;
+      vec3 sw = mix(texture2D(uNear,un).rgb, texture2D(uFar,vec2(lXZ.x/204800.+.5,.5-lXZ.y/204800.)).rgb, smoothstep(.93,.995,max(e.x,e.y)));
+      diffuseColor.rgb = sw*.9;`);
+}
+function waterMesh(world, pts, index, key, order, uniforms, fPars, fColor) {
+  const n = pts.length / 2;
   if (!n) return new THREE.Group();
   const pos = new Float32Array(n * 3),
     nr = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    pos[i * 3] = city.waterPts[i * 2];
-    pos[i * 3 + 2] = city.waterPts[i * 2 + 1];
+    pos[i * 3] = pts[i * 2];
+    pos[i * 3 + 2] = pts[i * 2 + 1];
     nr[i * 3 + 1] = 1;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nr, 3));
-  g.setIndex(new THREE.BufferAttribute(new Uint32Array(city.waterIdx), 1));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
   const mat = layer(
     patch(new THREE.MeshStandardMaterial({ roughness: 0.14, metalness: 0, side: THREE.DoubleSide }), {
-      key: 'water',
-      uniforms: { uDetail: world.detailU, uNear: { value: satNear } },
-      fPars: 'uniform sampler2D uDetail; uniform sampler2D uNear;',
-      fColor: `vec3 sw = texture2D(uNear,vec2(lXZ.x/40960.+.5,.5-lXZ.y/40960.)).rgb; diffuseColor.rgb = mix(vec3(.055,.062,.042), sw*.6, .35);`,
+      key,
+      uniforms: { uDetail: world.detailU, ...uniforms },
+      fPars: 'uniform sampler2D uDetail; ' + fPars,
+      fColor,
       fRough: 'roughnessFactor = mix(.1,.34,smoothstep(300.,9000.,length(vWPos-cameraPosition)));\n',
       fNormal: /* glsl */ `{
       float dw = length(vWPos-cameraPosition); float k = .16*exp(-dw/5000.)+.035;
@@ -311,7 +353,7 @@ export function buildWater(world, city, satNear) {
     }),
   );
   const m = new THREE.Mesh(g, mat);
-  m.renderOrder = ORDER.water;
+  m.renderOrder = order;
   m.receiveShadow = true;
   m.frustumCulled = false;
   return m;
@@ -356,7 +398,5 @@ export function makeCityLightMap(lists) {
       g.stroke();
     }
   });
-  const t = canvasTex(c, { aniso: 4 });
-  U.uCityMap.value = t;
-  return t;
+  return canvasTex(c, { aniso: 4 });
 }

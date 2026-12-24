@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Atmosphere, U } from '../gfx/atmosphere.js';
 import { Pipeline, QUALITY } from '../gfx/pipeline.js';
 import { Smoke, Rain } from '../gfx/effects.js';
-import { World } from '../world/world.js';
+import { World, loadCountry } from '../world/world.js';
+import { planRoute } from '../world/routes.js';
+import { Warp } from './warp.js';
 import records from '../data/airports.json' with { type: 'json' };
 import { Airports } from '../world/airports.js';
 import { Space } from '../world/geo.js';
@@ -78,6 +80,8 @@ export class Game {
       livery: 'hcmut',
       airport: records[0].icao,
       runway: '',
+      dest: '',
+      destRunway: '',
       weather: 'scattered',
       hour: 9,
       wind: 8,
@@ -93,7 +97,8 @@ export class Game {
     this.opt.airport = this.site.icao;
     this.space = new Space(this.airports, this.site);
     this.world = new World(this.site);
-    if (!this.site.end(this.opt.runway)) this.opt.runway = this.site.defaultEnd.name;
+    this.fixOptions();
+    this.warp = new Warp();
     if (!MISSIONS.some((m) => m.id === this.opt.mission)) this.opt.mission = 'takeoff';
     this.best = store.get('best', null);
     this.coach = new Coach();
@@ -151,13 +156,13 @@ export class Game {
         '800 40px "Be Vietnam Pro"',
       ].map((f) => document.fonts?.load(f, 'HCMUT BK TP.HCM VN-HCMUT23 Phương Nam Air VN-A320').catch(() => {})),
     ]);
-    this.scene.add(this.world.group);
+    this.showWorld(this.world);
     this.ui.loading(0.92, 'Đang lắp ráp chiếc A320…');
     await new Promise((r) => setTimeout(r, 0));
     this.env = {
       wind: this.wind,
       // sân bay khác chưa có cảnh thì chỉ có đường băng là mặt cứng
-      paved: (x, z) => this.world.pavedAt(x, z) || !!this.airports.onRunway(x, z, 3, this.site),
+      paved: (x, z) => this.world.pavedAt(x, z) || !!this.airports.onRunway(x, z, 3, this.world.site),
       obstacle: (x, z) => this.world.heightAt(x, z),
       ground: (x, z) => this.world.groundAt(x, z),
       elev: this.space.frame.elev,
@@ -171,23 +176,124 @@ export class Game {
     this.model = new A320Model(this.opt.livery);
     this.scene.add(this.model.root, this.model.rig);
     this.ckpt = new Cockpit();
-    const gates = this.world.airport.stands.filter((s) => s.kind === 'gate'),
-      apart = [];
-    for (const s of gates) if (apart.every((o) => Math.hypot(o.x - s.x, o.z - s.z) > 34)) apart.push(s);
-    this.gates = apart;
-    this.homeStand = this.world.homeStand;
-    this.world.group.add(parkedAircraft(apart.filter((s, i) => s !== this.homeStand && i % 5 !== 2)));
+    this.dress(this.world);
     this.traffic = new Traffic();
     this.scene.add(this.traffic.group);
     this.setQuality(this.opt.quality);
     this.ui.loading(0.97, 'Đang biên dịch đồ họa…');
     await new Promise((r) => setTimeout(r, 0));
     this.ui.map.prepare(this.world); // chạy nền, không chặn màn hình chính
-    this.toMenu();
+    await this.toMenu();
     this.frame(performance.now());
     this.ui.loading(1, 'Sẵn sàng');
     this.ui.loaded();
     this.renderer.setAnimationLoop((t) => this.frame(t));
+  }
+
+  /** Máy bay đỗ ở các bến của một sân bay. */
+  dress(world) {
+    const apart = [];
+    for (const s of world.airport.stands)
+      if (s.kind === 'gate' && apart.every((o) => Math.hypot(o.x - s.x, o.z - s.z) > 34)) apart.push(s);
+    world.group.add(parkedAircraft(apart.filter((s, i) => s !== world.homeStand && i % 5 !== 2)));
+  }
+  /** Đặt một cảnh đã tải vào khung hình, thay cho cảnh cũ nếu có. */
+  showWorld(world) {
+    const old = this.world;
+    this.world = world;
+    world.activate();
+    this.scene.add(world.group);
+    world.relocate(this.space.frame);
+    if (old !== world) {
+      this.scene.remove(old.group);
+      old.dispose();
+    }
+  }
+
+  // ---------- Cảnh theo chặng ----------
+  /** Đang ở giữa đường thì tải cảnh sân bay đầu kia; tải xong và đã xa sân bay cũ thì thay cảnh. */
+  streamWorld() {
+    const { plan } = this.ap;
+    if (!plan || this.state !== 'fly') return;
+    const back = this.world.site === plan.to,
+      dest = back ? plan.from : plan.to,
+      { pos } = this.ac,
+      far = (a) => Math.hypot(pos.x - a.off.x, pos.z - a.off.z),
+      a = far(this.world.site),
+      b = far(dest);
+    if (!this.nextWorld) {
+      if (back ? b > 120000 || b > a : !plan.arriving || (b > 350000 && a < 130000)) return;
+      const w = (this.nextWorld = new World(dest));
+      w.ready = false;
+      w.load(() => {})
+        .then(async () => {
+          if (this.nextWorld !== w) return w.dispose(); // chuyến bay đã kết thúc trong lúc tải
+          this.dress(w);
+          this.tuneTextures(w.group, [w.satNear, w.satFar]);
+          await this.warmUp(w);
+          if (this.nextWorld !== w) return w.dispose();
+          w.ready = true;
+        })
+        .catch((e) => {
+          console.error(e);
+          if (this.nextWorld === w) {
+            this.nextWorld = null;
+            this.retryAt = this.flightT + 30;
+            this.ui.note(`Chưa tải được cảnh ${dest.name}, sẽ thử lại`);
+          }
+        });
+      return;
+    }
+    // hai bên đều ngoài vùng ảnh 100 km thì không ai thấy lúc thay cảnh; chặng ngắn thì thay ở giữa đường
+    if (this.nextWorld.ready && (a > 115000 || b < a)) {
+      const w = this.nextWorld;
+      this.nextWorld = null;
+      this.showWorld(w);
+      this.atmo.invalidateWideShadow(!!this.pipe.q.wide);
+      this.ui.map.prepare(w);
+      this.traffic.start(this.ap.runway);
+      this.cut = true;
+    }
+  }
+  /** Biên dịch shader và nạp ảnh trước, mỗi khung hình một ảnh, để lúc thay cảnh không khựng. */
+  async warmUp(w) {
+    const tick = () => new Promise((r) => setTimeout(r, 30));
+    for (const t of [w.satNear, w.satFar, w.lightMap, w.cityMap]) {
+      this.renderer.initTexture(t);
+      await tick();
+    }
+    await this.renderer.compileAsync(w.group, this.cam, this.scene).catch(() => {});
+  }
+  /** Bỏ cảnh đang tải dở của chuyến trước. */
+  dropNext() {
+    const w = this.nextWorld;
+    this.nextWorld = null;
+    if (w?.ready) w.dispose();
+  }
+  /** Bảo đảm cảnh đang hiện là của sân bay site; phải tải thì hiện màn hình chờ. Trả về false nếu tải hỏng. */
+  async ensureWorld(site) {
+    this.dropNext();
+    if (this.world.site === site) return true;
+    this.state = 'loading';
+    this.input.enabled = false;
+    this.audio.suspend();
+    this.ui.busy(true);
+    const w = new World(site);
+    try {
+      await w.load((p, t) => this.ui.loading(p, t));
+      this.dress(w);
+      this.tuneTextures(w.group, [w.satNear, w.satFar]);
+      this.space.start(site);
+      this.showWorld(w);
+      this.ui.map.prepare(w);
+      return true;
+    } catch (e) {
+      console.error(e);
+      this.ui.fail(`Không tải được cảnh ${site.name}. Kiểm tra kết nối mạng rồi tải lại trang.`);
+      return false;
+    } finally {
+      if (this.world === w) this.ui.busy(false);
+    }
   }
 
   setQuality(id) {
@@ -200,7 +306,6 @@ export class Game {
     const { sun, sun2 } = this.atmo;
     const maxTex = this.renderer.capabilities.maxTextureSize || 4096;
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    const aniso = Math.min(q.aniso || 8, maxAniso);
     for (const [l, R, sz, far, nb] of [
       [sun, 34, Math.min(q.shadow, maxTex), 1600, 0.04],
       [sun2, 1300, Math.min(q.wideShadow || 2048, maxTex), 6500, 1.2],
@@ -218,7 +323,15 @@ export class Game {
     sun2.visible = q.wide;
     sun2.shadow.autoUpdate = false;
     this.atmo.invalidateWideShadow(q.wide);
-    const seen = new Set();
+    this.tuneTextures(this.scene, [this.world?.detailU?.value, this.world?.satNear, this.world?.satFar]);
+    if (this.ckpt) this.tuneTextures(this.ckpt.scene);
+    this.ckpt?.setQuality(q, maxAniso);
+    this.save();
+  }
+  /** Đặt mức lọc ảnh (anisotropy) theo chất lượng đang chọn. */
+  tuneTextures(root, extra = []) {
+    const aniso = Math.min(this.pipe.q.aniso || 8, this.renderer.capabilities.getMaxAnisotropy()),
+      seen = new Set();
     const bumpTex = (t) => {
       if (!t || !t.isTexture || seen.has(t) || t.isRenderTargetTexture || t.isDepthTexture || t.isData3DTexture) return;
       seen.add(t);
@@ -234,25 +347,45 @@ export class Game {
       bumpTex(m.emissiveMap);
       if (m.userData?.uniforms) for (const u of Object.values(m.userData.uniforms)) bumpTex(u?.value);
     };
-    for (const sc of [this.scene, this.ckpt?.scene])
-      sc?.traverse((o) => {
-        if (!o.material) return;
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) scanMat(m);
-      });
-    bumpTex(this.world?.detailU?.value);
-    bumpTex(this.world?.satNear);
-    bumpTex(this.world?.satFar);
-    this.ckpt?.setQuality(q, maxAniso);
-    this.save();
+    root.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) scanMat(m);
+    });
+    extra.forEach(bumpTex);
   }
-  /** Mở sân bay khác: cảnh vật phải tải lại từ đầu. */
-  openAirport(icao) {
-    if (icao === this.site.icao) return;
+  /** Đường băng, sân bay đến và bài bay phải hợp với sân bay đang chọn. */
+  fixOptions() {
+    const o = this.opt;
+    if (!this.site.end(o.runway)) o.runway = this.site.defaultEnd.name;
+    let d = this.airports.get(o.dest);
+    if (!d || d === this.site) d = this.airports.other(this.site);
+    this.dest = d;
+    o.dest = d?.icao || '';
+    if (d && !d.end(o.destRunway)) o.destRunway = d.defaultEnd.name;
+    if (!d && o.mission === 'route') o.mission = 'takeoff';
+  }
+  setDest(icao) {
+    this.opt.dest = icao;
+    this.fixOptions();
+    this.save();
+    this.ui.buildSite();
+  }
+  /** Đổi sân bay đi: tải cảnh mới ngay trong trang. */
+  async openAirport(icao) {
+    if (icao === this.site.icao || this.state !== 'menu') return;
+    // chọn trúng sân bay đến thì đổi chỗ hai sân bay
+    if (this.opt.dest === icao) this.opt.dest = this.site.icao;
+    this.site = this.airports.get(icao);
     this.opt.airport = icao;
+    this.fixOptions();
     this.save();
     const u = new URL(location.href);
-    u.searchParams.set('airport', icao);
-    location.href = u.href;
+    if (u.searchParams.has('airport')) {
+      u.searchParams.set('airport', icao);
+      history.replaceState(null, '', u);
+    }
+    this.ui.buildSite();
+    await this.toMenu();
   }
   setLivery(id) {
     if (!LIVERIES[id]) return;
@@ -286,7 +419,8 @@ export class Game {
   }
 
   // ---------- Trạng thái ----------
-  toMenu() {
+  async toMenu() {
+    if (!(await this.ensureWorld(this.site))) return;
     this.state = 'menu';
     this.applyWeather();
     this.goHome();
@@ -311,7 +445,8 @@ export class Game {
   goHome() {
     this.space.start(this.site);
     this.env.elev = this.space.frame.elev;
-    this.world.relocate();
+    this.world.relocate(this.space.frame);
+    this.atmo.setPlace(this.space.frame.lat0, this.space.frame.lon0);
     U.uSkyOff.value.set(0, 0);
     this.ui.map.relocate();
   }
@@ -322,14 +457,16 @@ export class Game {
     this.env.elev = this.space.frame.elev;
     for (const o of [U.uCloudOff.value, U.uSkyOff.value]) o.set(o.x - shift.dx, o.y - shift.dz);
     for (const o of [this.ap, this.rec, this.smoke, this.rain, this.pipe, this.ui.map]) o.onShift(shift);
-    this.world.relocate();
+    this.world.relocate(this.space.frame);
+    this.atmo.setPlace(this.space.frame.lat0, this.space.frame.lon0);
     this.atmo.invalidateWideShadow(!!this.pipe.q.wide);
     this.traffic.update(0);
     ac.computeDerived();
     this.ap.computeIls(ac);
   }
 
-  startFlight() {
+  async startFlight() {
+    if (!(await this.ensureWorld(this.site))) return;
     const m = MISSIONS.find((q) => q.id === this.opt.mission);
     this.mission = m.id;
     if (m.set) Object.assign(this.opt, m.set);
@@ -346,6 +483,9 @@ export class Game {
     ap.fd = ap.showIls = true;
     ap.setRunway(rw);
     ap.sel.hdg = Math.round(rw.hdgDeg);
+    this.warp.reset();
+    this.retryAt = 0;
+    this.landCall = false;
     this.smoke.clear();
     this.ui.map.reset();
     this.rec.reset();
@@ -399,8 +539,15 @@ export class Game {
         ap.sel.alt = site.level(4000);
         ap.sel.spd = Math.round(ac.d.v2 + 10);
         break;
+      case 'route':
+        ac.place({ x: rw.start.x + rw.dir.x * 42, z: rw.start.z + rw.dir.z * 42, hdg: rw.hdgDeg, flaps: 1, fuel: 8200 });
+        ac.parkBrake = true;
+        ap.sel.spd = Math.round(ac.d.v2 + 10);
+        ap.setPlan(planRoute(site, this.dest, rw, this.dest.end(this.opt.destRunway)).place(this.space.frame));
+        loadCountry();
+        break;
       case 'taxi': {
-        const s = this.homeStand;
+        const s = this.world.homeStand;
         ac.place({ x: s.x - Math.sin(s.hdg) * 12, z: s.z + Math.cos(s.hdg) * 12, hdg: s.hdg * RAD, fuel: 8200 });
         ac.parkBrake = true;
         ap.sel.alt = site.level(4000);
@@ -571,6 +718,9 @@ export class Game {
           this.ui.note('Ga tự động bật được sau khi rời đất');
         } else audio.click();
         break;
+      case 'KeyX':
+        this.toggleWarp();
+        break;
       case 'KeyI': {
         if (!ac.onGround && ap.mode.vert === 'GS' && ac.d.raFt < 400 && ap.engaged) break;
         const on = ap.toggleApproach();
@@ -600,6 +750,7 @@ export class Game {
       s = ap.sel;
     this.audio.click();
     if (k === 'hdg' && ap.mode.lat === 'NAV') s.hdg = Math.round(this.ac.d.hdg); // thoát NAV từ hướng đang bay
+    this.warp.reset();
     if (k === 'spd') ap.setSpd(s.spd + d * 5);
     else if (k === 'hdg') ap.setHdg(s.hdg + d * 5);
     else if (k === 'alt') ap.setAlt(Math.round(s.alt / 100) * 100 + d * (s.alt >= 5000 + (d < 0 ? 1 : 0) ? 500 : 250));
@@ -622,11 +773,33 @@ export class Game {
     this.audio.click();
     this.ui.note('Đã hủy dẫn đường, giữ hướng hiện tại');
   }
+  /** Quay lại lộ trình sau khi đã tự chọn hướng, độ cao hay tốc độ. */
+  followRoute() {
+    const { ac, ap, ui } = this;
+    if (this.state !== 'fly' || ac.crashed || !ap.plan) return;
+    if (ap.engaged && ap.mode.vert === 'GS' && ac.d.raFt < 400) return ui.note('Đang hạ cánh tự động, không đổi lộ trình được');
+    ap.followPlan();
+    this.audio.click();
+    if (!ac.onGround && !ap.engaged) ap.toggleAp(ac);
+    if (ap.engaged && !ap.athr) ap.toggleAthr(ac);
+    ui.note(ap.engaged ? `Đang bay theo lộ trình tới ${ap.plan.to.name}` : 'Đã chọn lại lộ trình. Lên cao trên 100 ft rồi bật autopilot');
+  }
+
+  // ---------- Tua nhanh ----------
+  warpState(stick = false) {
+    const { ac, ap } = this;
+    return { ac, ap, alerts: this.alerts.size, stick, dist: this.airports.nearest(ac.pos.x, ac.pos.z).dist };
+  }
+  toggleWarp() {
+    const why = this.warp.cycle(this.warpState());
+    this.audio.click();
+    this.ui.note(why ? `Chưa tua được: ${why}` : this.warp.rate > 1 ? `Tua nhanh x${this.warp.rate}` : 'Tốc độ thường');
+  }
   /** Như "managed speed" của Airbus: ga tự động chọn tốc độ theo nấc cánh tà. */
   manageSpeed() {
     const { ac, ap } = this,
       d = ac.d;
-    if (!ap.athr || ac.onGround) return;
+    if (!ap.athr || ac.onGround || ap.plan?.spd) return; // theo lộ trình thì autopilot tự chọn tốc độ
     const f = ac.flapLever;
     if (f === 4) ap.setSpd(Math.round(d.vapp));
     else if (f === 3) ap.setSpd(Math.round(d.vapp + 10));
@@ -717,19 +890,22 @@ export class Game {
     else if (this.state === 'menu') this.traffic.update(dt);
     if (!replaying && this.state !== 'pause' && this.state !== 'result') {
       const w = this.wind.vec;
-      U.uCloudOff.value.x -= w.x * dt * 1.3;
-      U.uCloudOff.value.y -= w.z * dt * 1.3;
+      const k = dt * 1.3 * (this.state === 'fly' ? this.warp.rate : 1);
+      U.uCloudOff.value.x -= w.x * k;
+      U.uCloudOff.value.y -= w.z * k;
       this.smoke.update(dt, w);
       if (this.weather?.rain) this.lightning(dt);
     }
     this.render(dt);
   }
 
-  simulate(dt) {
+  simulate(real) {
     const { ac, ap, input } = this,
-      d = ac.d;
+      d = ac.d,
+      rate = this.warp.rate,
+      dt = real * rate; // thời gian trong mô phỏng; real: thời gian thật
     this.flightT += dt;
-    const i = input.update(dt),
+    const i = input.update(real),
       s = ac.input;
     s.pitch = i.pitch;
     s.roll = i.roll;
@@ -753,9 +929,14 @@ export class Game {
       ap.athr = false;
       ap.retard = false;
     }
+    if (rate > 1) {
+      const why = this.warp.check(this.warpState(Math.abs(i.pitch) > 0.05 || Math.abs(i.roll) > 0.05 || i.yaw || i.thr || i.brake));
+      if (why) this.ui.note(`Về tốc độ thường: ${why}`);
+    }
     this.acc += dt;
     let n = 0;
-    while (this.acc >= DT && n++ < 16) {
+    const most = 16 * rate;
+    while (this.acc >= DT && n++ < most) {
       this.pPos.copy(ac.pos);
       this.pQuat.copy(ac.quat);
       if (this.push) this.pushStep(i);
@@ -764,7 +945,7 @@ export class Game {
       for (const e of ac.events) e.at ??= this.rec.t;
       this.acc -= DT;
     }
-    if (n >= 16) this.acc = 0;
+    if (n >= most) this.acc = 0;
     const shift = this.space.follow(ac.pos);
     if (shift) this.onShift(shift);
     ac.clock = (this.opt.hour + this.flightT / 3600) % 24;
@@ -773,12 +954,13 @@ export class Game {
       (ac.onGround ? Math.max(s.brake, ac.autobrakeActive ? ac._ab : 0) * d.gs * dt * 0.42 : 0);
     this.syncView(false);
     this.traffic.update(dt);
-    this.events(dt);
-    this.monitor(dt);
-    this.effects(dt);
-    const c = this.coach.update(dt, { ac, d, ap, site: ap.runway.airport, push: this.push, pushed: this.pushed });
+    this.events(real);
+    this.monitor(real);
+    this.effects(real);
+    if (this.flightT > this.retryAt) this.streamWorld();
+    const c = this.coach.update(real, { ac, d, ap, site: ap.runway.airport, push: this.push, pushed: this.pushed });
     this.ui.coach(c);
-    this.ui.update(dt);
+    this.ui.update(real);
     if (!this.atcDone && this.flightT > 2.5) {
       this.atcDone = true;
       this.atc();
@@ -807,10 +989,10 @@ export class Game {
     this.vQuat.slerpQuaternions(this.pQuat, this.ac.quat, a);
   }
 
-  atc() {
+  atc(mission = this.mission) {
     const { en, vi } = buildAtc({
       livery: this.opt.livery,
-      mission: this.mission,
+      mission,
       runway: this.ap.runway.name,
       wdir: this.opt.wdir,
       wind: this.opt.wind,
@@ -828,8 +1010,17 @@ export class Game {
         ui.note('Autopilot đã ngắt');
       } else if (e === 'retard') audio.say('Retard. Retard.', { urgent: true });
       else if (e === 'nav-done') ui.note(`Đã tới ${ap.lastNav}, giữ hướng hiện tại`);
+      else if (e === 'nav-ils' && ap.plan?.on) ui.note(`Đã vào trục đường băng ${ap.runway.name}, autopilot sẽ tự bắt ILS`);
+      else if (e === 'plan-next') ui.note(`Đã qua ${ap.lastNav}, tiếp theo: ${ap.plan.next?.name || 'đón ILS ' + ap.plan.arr.name}`);
+      else if (e === 'plan-des') ui.note(`Bắt đầu hạ độ cao xuống ${ap.plan.to.name}`);
+      else if (e === 'plan-arr') this.streamWorld();
       else if (e === 'nav-ils') ui.note(`Đã vào trục đường băng ${ap.runway.name}. ${ui.isTouch ? 'Bấm ILS' : 'Nhấn I'} để hạ cánh`);
-      else if (e === 'loc') ui.note('Đã bắt tia LOC');
+      else if (e === 'loc') {
+        if (ap.plan && !this.landCall) {
+          this.landCall = true;
+          this.atc('landing');
+        } else ui.note('Đã bắt tia LOC');
+      }
       else if (e === 'gs') ui.note('Đã bắt tia G/S, đang xuống theo ILS');
     }
     for (const e of ac.events.splice(0)) {

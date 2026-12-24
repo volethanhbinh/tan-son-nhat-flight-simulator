@@ -8,6 +8,7 @@ Trạng thái và các quyết định đã chốt: [docs/ROADMAP.md](docs/ROADM
 - `npm run dev`: chạy game. `?airport=ZZZZ` mở sân bay giả để thử (chỉ ở bản dev).
 - `npm test`: chạy mọi test, phải đạt sau từng bước sửa.
 - `npm run build`, `npm run preview`: bản phát hành.
+- `npm run data:country`: tải lại ảnh nền cả nước (`public/data/VN/sat.jpg`).
 - `npm run data:fetch -- VVTS`, `npm run data:build -- VVTS`: tải và đóng gói cảnh của một sân bay. Không cần cho việc sửa code.
 
 ## Quy ước tọa độ
@@ -24,8 +25,9 @@ Trạng thái và các quyết định đã chốt: [docs/ROADMAP.md](docs/ROADM
 
 Chỉ thêm dữ liệu, không sửa code lõi:
 1. Thêm hồ sơ vào `src/data/airports.json` (kèm `sources` và `simulated`).
-2. Thêm vùng tải vào `tools/areas.json`, chạy hai lệnh `data:*`, có `public/data/<ICAO>/`.
-3. `npm test` kiểm tra hồ sơ. Nếu phải sửa code lõi mới chạy được thì đó là lỗi của phần lõi.
+2. Thêm vùng tải vào `tools/areas.json` (ven biển thì thêm `coast`), chạy hai lệnh `data:*`, có `public/data/<ICAO>/`.
+3. Thêm lộ trình tới các sân bay khác vào `src/data/routes.json`; không có thì bay thẳng.
+4. `npm test` kiểm tra hồ sơ. Nếu phải sửa code lõi mới chạy được thì đó là lỗi của phần lõi.
 
 ## Quy tắc
 

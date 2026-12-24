@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import jpeg from 'jpeg-js';
 import { ShapeUtils, Vector2 } from 'three';
 import { site, CACHE as C, OUT } from './site.mjs';
+import { seaRings } from './coast.mjs';
 
 const RUNWAYS = site.runways,
   toLocal = (lat, lon) => site.frame.toLocal(lat, lon),
@@ -102,7 +103,8 @@ const terminals = A('terminal')
   .filter((e) => e.geometry)
   .map((e) => ({
     name: e.tags.name || '',
-    ref: e.tags.ref || '',
+    // có nơi mã nhà ga chỉ nằm trong tên ("Nhà ga Quốc nội T1")
+    ref: e.tags.ref || e.tags.name?.match(/\bT\d\b/)?.[0] || '',
     levels: +(e.tags['building:levels'] || 2),
     pts: R1(open(L(e.geometry))),
   }));
@@ -344,6 +346,24 @@ for (const r of rings)
     for (const t of tris) wi.push(base + t[0], base + t[1], base + t[2]);
     fillPoly(o, 4);
   }
+
+// --- biển: vùng nước bên phải đường bờ biển, cắt theo ô vuông quanh sân bay ---
+const sea = fs.existsSync(path.join(C, 'coast.json')) ? seaRings(load('coast').map((e) => L(e.geometry)), 60000) : [],
+  sv = [],
+  si = [];
+for (const { o, h } of sea) {
+  const outer = simplify(o, 6).map((q) => new Vector2(q[0], q[1])),
+    holes = h.map((q) => simplify(q, 6)).filter((q) => q.length > 2).map((q) => q.map((p) => new Vector2(p[0], p[1])));
+  if (ShapeUtils.isClockWise(outer)) outer.reverse();
+  for (const q of holes) if (!ShapeUtils.isClockWise(q)) q.reverse();
+  const base = sv.length / 2;
+  for (const t of ShapeUtils.triangulateShape(outer, holes)) si.push(base + t[0], base + t[1], base + t[2]);
+  for (const p of [outer, ...holes].flat()) sv.push(p.x, p.y);
+  // đánh dấu nước để không dựng nhà, trồng cây ngoài biển (đảo vẫn là đất)
+  fillPoly(o, 4);
+  for (const q of h) fillPoly(q, 16);
+  if (h.length) for (let i = 0; i < occ.length; i++) if (occ[i] & 16) occ[i] &= ~20;
+}
 
 // --- nhà từ OSM ---
 const num = (s) => {
@@ -593,6 +613,10 @@ put('treePos', Int16Array.from(trees.flatMap((o) => [i16(o[0] * 2), i16(o[1] * 2
 put('treeH', Uint8Array.from(trees.map((o) => u8(o[2] * 8))));
 put('waterPts', Float32Array.from(wv));
 put('waterIdx', Uint32Array.from(wi));
+if (si.length) {
+  put('seaPts', Float32Array.from(sv));
+  put('seaIdx', Uint32Array.from(si));
+}
 let off = 0;
 meta.arrays = {};
 for (const [n, b, t] of parts) {
@@ -609,7 +633,7 @@ for (const [n, b] of parts) b.copy(body, meta.arrays[n][1]);
 const z = zlib.gzipSync(Buffer.concat([hp, body]), { level: 9 });
 fs.writeFileSync(path.join(OUT, 'city.binz'), z);
 console.log(
-  `đường ${live.length} | nhà OSM ${bld.length} | nhà ống ${houses.length} | cây ${trees.length} | nước ${wi.length / 3} tam giác | ${(z.length / 1e6).toFixed(2)}MB`,
+  `đường ${live.length} | nhà OSM ${bld.length} | nhà ống ${houses.length} | cây ${trees.length} | nước ${wi.length / 3} tam giác | biển ${si.length / 3} tam giác | ${(z.length / 1e6).toFixed(2)}MB`,
 );
 console.log(
   'cao nhất:',

@@ -3,8 +3,8 @@
 Các file trong thư mục này **không** theo giấy phép MIT của mã nguồn.
 The files in this folder are **not** covered by the MIT licence of the source code.
 
-Mỗi sân bay có một thư mục con theo mã ICAO (`VVTS/` là Tân Sơn Nhất), các file bên trong cùng tên và cùng giấy phép như dưới đây.
-Each airport has its own subfolder named by ICAO code (`VVTS/` is Tan Son Nhat); the licences below apply to the files of the same name in every subfolder.
+Mỗi sân bay có một thư mục con theo mã ICAO (`VVTS/` là Tân Sơn Nhất, `VVDN/` là Đà Nẵng), các file bên trong cùng tên và cùng giấy phép như dưới đây.
+Each airport has its own subfolder named by ICAO code (`VVTS/` is Tan Son Nhat, `VVDN/` is Da Nang); the licences below apply to the files of the same name in every subfolder.
 
 ## `city.binz`, `airport.json`
 
@@ -26,5 +26,7 @@ Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modif
 Giấy phép / Licence: **Creative Commons Attribution 4.0 International (CC BY 4.0)**.
 
 Ảnh được cắt theo vùng quanh sân bay (`VVTS/`: TP.HCM), không chỉnh màu. / Cropped to the area around the airport (`VVTS/`: Ho Chi Minh City), colours unchanged.
+
+`VN/sat.jpg` cùng nguồn và cùng giấy phép: ảnh cả nước thu nhỏ, tải bằng `tools/fetch-country.mjs`. / `VN/sat.jpg` has the same source and licence: a reduced image of the whole country.
 
 - https://creativecommons.org/licenses/by/4.0/

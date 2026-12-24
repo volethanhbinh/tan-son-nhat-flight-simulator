@@ -455,6 +455,8 @@ export function drawPFD(g, ac, ap) {
     ALT: 'ALT',
     VS: `V/S ${ap.sel.vs >= 0 ? '+' : '-'}${Math.abs(ap.sel.vs)}`,
     OP: ap.sel.alt > alt ? 'OP CLB' : 'OP DES',
+    CLB: 'CLB',
+    DES: 'DES',
     GS: ap.flare ? 'FLARE' : 'G/S',
   }[m.vert];
   if (on && !ac.onGround) text(g, ap.flare ? 'LAND' : vert, 154, 18, C.green, 'center', vert.length > 7 ? 14 : 19);

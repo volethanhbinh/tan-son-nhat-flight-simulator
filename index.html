@@ -15,7 +15,7 @@
 
   <section id="loading" aria-live="polite">
     <div class="load-inner">
-      <p class="brand">Tân Sơn Nhất</p>
+      <p class="brand" id="loadName">Tân Sơn Nhất</p>
       <p class="load-text" id="loadText">Đang khởi động…</p>
       <div class="load-bar"><i id="loadBar"></i></div>
     </div>
@@ -30,8 +30,11 @@
       <div class="missions" id="missions" role="radiogroup" aria-label="Chọn chuyến bay"></div>
       <div class="opts">
         <div class="opt"><span class="lab">Màu sơn <b id="liveryVal"></b></span><div class="seg" id="optLivery" role="radiogroup" aria-label="Màu sơn máy bay"></div></div>
-        <div class="opt" id="rowAirport" hidden><span class="lab">Sân bay</span><div class="seg" id="optAirport" role="radiogroup" aria-label="Sân bay"></div></div>
+        <div class="opt" id="rowAirport" hidden><span class="lab">Sân bay đi</span><div class="seg" id="optAirport" role="radiogroup" aria-label="Sân bay đi"></div></div>
         <div class="opt"><span class="lab">Đường băng</span><div class="seg" id="optRunway" role="radiogroup" aria-label="Đường băng"></div></div>
+        <div class="opt" data-route hidden><span class="lab">Sân bay đến</span><div class="seg" id="optDest" role="radiogroup" aria-label="Sân bay đến"></div></div>
+        <div class="opt" data-route hidden><span class="lab">Đường băng đến</span><div class="seg" id="optDestRunway" role="radiogroup" aria-label="Đường băng đến"></div></div>
+        <p class="opt route-info" id="routeInfo" data-route hidden></p>
         <div class="opt"><span class="lab">Thời tiết</span><div class="seg" id="optWeather" role="radiogroup" aria-label="Thời tiết"></div></div>
         <label class="opt"><span class="lab">Giờ <b id="hourVal">09:00</b></span><input type="range" id="optHour" min="0" max="23.75" step="0.25"></label>
         <label class="opt"><span class="lab">Gió <b id="windVal">8 kt</b></span><input type="range" id="optWind" min="0" max="35" step="1"></label>
@@ -52,6 +55,7 @@
       <button id="hPause" title="Tạm dừng (Esc)" aria-label="Tạm dừng">Dừng</button>
       <button id="hCam" title="Đổi góc nhìn (C)"><span>Góc nhìn: </span><b id="camName">Buồng lái</b></button>
       <button id="hMap" title="Bản đồ (Tab)">Bản đồ</button>
+      <button id="hWarp" title="Tua nhanh (X)">Tua x1</button>
       <button id="hSound" title="Bật/tắt âm thanh (M)" aria-pressed="true">Âm thanh</button>
       <button id="hHelp" title="Phím điều khiển (H)">Phím</button>
     </div>
@@ -60,7 +64,7 @@
     <section id="map" hidden aria-label="Bản đồ">
       <canvas id="mapView"></canvas>
       <div class="map-top"><b id="mapFlt"></b><span id="mapWarn"></span><button id="mapClose" title="Đóng bản đồ (Tab)">Đóng</button></div>
-      <div class="map-tools"><button id="mapIn" aria-label="Phóng to">+</button><button id="mapOut" aria-label="Thu nhỏ">−</button><button id="mapMe">Về máy bay</button><button id="mapRot">Bắc ở trên</button><button id="mapIls">Điểm đón ILS</button></div>
+      <div class="map-tools"><button id="mapIn" aria-label="Phóng to">+</button><button id="mapOut" aria-label="Thu nhỏ">−</button><button id="mapMe">Về máy bay</button><button id="mapRot">Bắc ở trên</button><button id="mapIls">Điểm đón ILS</button><button id="mapAll">Cả chặng</button><button id="mapPlan" hidden>Theo lộ trình</button></div>
       <div class="map-side">
         <div id="mapCard" hidden>
           <b id="mapName"></b><span id="mapInfo"></span><p id="mapHint"></p>

@@ -134,6 +134,10 @@ export class Airports {
   constructor(records) {
     this.list = records.map((r) => new Airport(r));
   }
+  /** Sân bay đến mặc định khi chưa chọn: sân bay đầu tiên khác sân bay đi. */
+  other(site) {
+    return this.list.find((a) => a !== site) || null;
+  }
   get(icao) {
     return this.list.find((a) => a.icao === icao);
   }

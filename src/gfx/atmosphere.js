@@ -205,6 +205,7 @@ ${vNormal}`,
     fFinal.length,
   ].join('|');
   mat.customProgramCacheKey = () => k;
+  mat.ownUniforms = uniforms; // để giải phóng ảnh riêng của vật liệu
   return mat;
 }
 
@@ -330,11 +331,13 @@ void main(){
   gl_FragColor=vec4(c,1.);
 }`.replace('void main(){\n  vec3 d=', 'uniform vec3 uAmbSky; vec3 uAmb(){ return uAmbSky; }\nvoid main(){\n  vec3 d=');
 
-/** Vị trí mặt trời tại TP.HCM (10.8N), giờ địa phương 0..24. */
-export function sunDirection(hour, out = new THREE.Vector3()) {
-  const lat = 10.82 * DEG,
+/** Nơi các hằng số mặt trời ban đầu được đặt: Tân Sơn Nhất. Nơi khác tính lệch từ đây. */
+export const SUN_HOME = { lat: 10.8185, lon: 106.652 };
+/** Vị trí mặt trời theo giờ Việt Nam 0..24 tại một vĩ độ, kinh độ. */
+export function sunDirection(hour, out = new THREE.Vector3(), place = SUN_HOME) {
+  const lat = (10.82 + place.lat - SUN_HOME.lat) * DEG,
     dec = 4 * DEG,
-    H = (hour - 11.88) * 15 * DEG;
+    H = ((hour - 11.88) * 15 + place.lon - SUN_HOME.lon) * DEG;
   const sinE = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H);
   const el = Math.asin(sinE);
   const az = Math.atan2(
@@ -403,6 +406,7 @@ export class Atmosphere {
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun2 = new THREE.DirectionalLight(0xffffff, 0);
     this.hour = 9;
+    this.place = SUN_HOME;
     this.lastKey = '';
     this.lightDir = new THREE.Vector3(0, 1, 0);
     this._ws = {
@@ -454,12 +458,17 @@ export class Atmosphere {
     this.lastKey = '';
   }
 
+  /** Nơi tính vị trí mặt trời. */
+  setPlace(lat, lon) {
+    this.place = { lat, lon };
+  }
+
   update(altM, force) {
-    const key = [this.hour.toFixed(3), Math.round(Math.sqrt(Math.max(altM, 0)) / 1.5), U.uHaze.value].join();
+    const key = [this.hour.toFixed(3), Math.round(Math.sqrt(Math.max(altM, 0)) / 1.5), U.uHaze.value, this.place.lat, this.place.lon].join();
     if (key === this.lastKey && !force) return false;
-    const envKey = this.hour.toFixed(2) + U.uHaze.value + U.uCov.value + Math.round(altM / 1200);
+    const envKey = this.hour.toFixed(2) + [this.place.lat, this.place.lon] + '|' + U.uHaze.value + U.uCov.value + Math.round(altM / 1200);
     this.lastKey = key;
-    const sun = sunDirection(this.hour, U.uSunDir.value);
+    const sun = sunDirection(this.hour, U.uSunDir.value, this.place);
     const w = this.weather,
       el = sun.y;
     const T = sunTransmittance(sun, altM / 1000, w.haze);

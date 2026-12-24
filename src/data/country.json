@@ -1,0 +1,8 @@
+{
+  "source": "Ảnh: Sentinel-2 cloudless by EOX (CC BY 4.0). Vị trí nhãn đảo: gần tâm quần đảo, chỉ để ghi tên trên bản đồ",
+  "box": { "s": 6, "w": 102, "n": 24, "e": 118 },
+  "labels": [
+    { "n": "Quần đảo Hoàng Sa (Việt Nam)", "lat": 16.5, "lon": 112.0 },
+    { "n": "Quần đảo Trường Sa (Việt Nam)", "lat": 9.6, "lon": 114.2 }
+  ]
+}
