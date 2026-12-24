@@ -127,7 +127,9 @@ export class Autopilot {
     // ---- Autothrust ----
     m.athr = '';
     if (this.athr && !ac.onGround) {
-      if (!this.retard && d.raFt < (this.engaged ? 30 : 20) && d.vs < 0 && ac.flapLever >= 3) {
+      // đang theo G/S thì chắc chắn là hạ cánh, cánh tà nấc nào cũng phải đóng ga; nếu không ga kẹt lại sau khi chạm đất
+      const landing = m.vert === 'GS' || ac.flapLever >= 3;
+      if (!this.retard && d.raFt < (this.engaged ? 30 : 20) && d.vs < 0 && landing) {
         this.retard = true;
         this.events.push('retard');
       }

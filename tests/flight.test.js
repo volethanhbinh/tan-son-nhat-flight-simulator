@@ -217,3 +217,40 @@ test('chạm đất quá mạnh thì gãy càng', () => {
   for (let i = 0; i < 1500 && !ac.crashed; i++) ac.step(DT);
   assert.ok(ac.crashed);
 });
+
+for (const flaps of [0, 1, 2, 3, 4])
+  test(`autoland cánh tà nấc ${flaps}: ga tự đóng và dừng trong đường băng`, () => {
+    const ac = make({ spd: 8, dir: 240 }),
+      ap = ac.ap,
+      rw = runwayEnd('25L'),
+      dist = 12000;
+    ac.place({
+      x: rw.thr.x - rw.dir.x * dist,
+      z: rw.thr.z - rw.dir.z * dist,
+      agl: 600,
+      hdg: rw.hdgDeg,
+      ias: 185,
+      flaps,
+      gear: true,
+      fuel: 5000,
+    });
+    ap.setRunway(rw);
+    ap.sel.alt = 2000;
+    ap.athr = true;
+    ap.sel.spd = [190, 175, 157, 145, 138][flaps];
+    ap.leverOut = ac.lever = 0.3;
+    ap.toggleAp(ac);
+    ap.toggleApproach();
+    ac.autobrake = 2;
+    ac.spoilerArmed = true;
+    let td = null;
+    run(ac, 260, () => {
+      for (const e of ac.events.splice(0)) if (e.t === 'touchdown') td ??= e;
+      return !(td && ac.d.gs < 13);
+    });
+    const along = (ac.pos.x - rw.thr.x) * rw.dir.x + (ac.pos.z - rw.thr.z) * rw.dir.z;
+    if (LOG) console.log('flaps', flaps, 'dừng ở', along.toFixed(0), '/', rw.length.toFixed(0), 'vs', td && (td.vs / FPM).toFixed(0));
+    assert.ok(td, 'chưa chạm đất');
+    assert.ok(ac.d.gs < 13, `không dừng: ${ac.d.gs.toFixed(0)} m/s, ga ${ac.lever.toFixed(2)}`);
+    assert.ok(along < rw.length, 'chạy quá đường băng: ' + along.toFixed(0));
+  });
