@@ -347,7 +347,8 @@ export class Aircraft {
     } else {
       // ---- MẶT ĐẤT: điều khiển trực tiếp, thêm phản hồi tốc độ ngóc khi đã nhanh ----
       const fast = smoothstep(70, 110, d.ias);
-      const stick = apOn ? -0.15 : inp.pitch;
+      // autopilot đang bay lại mà bánh chạm thoáng qua: giữ mũi vừa đủ để rời đất, không quệt đuôi
+      const stick = !apOn ? inp.pitch : ap.mode.vert === 'SRS' ? clamp((8 * DEG - d.theta) * 6, -0.1, 0.5) : -0.15;
       const qc = stick * 5.5 * DEG;
       const active = stick > 0 || d.theta > 1 * DEG ? 1 : 0;
       elevCmd = stick * 20 * DEG + fast * active * 3.2 * (qc - d.q);

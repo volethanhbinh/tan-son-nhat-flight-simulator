@@ -16,6 +16,7 @@ import { LIVERIES } from '../aircraft/livery.js';
 import { Cockpit, EYE } from '../aircraft/cockpit.js';
 import { Aircraft } from '../sim/aircraft.js';
 import { Autopilot } from '../sim/autopilot.js';
+import { unstable } from '../sim/fma.js';
 import { Wind } from '../sim/wind.js';
 import { Audio } from '../audio/audio.js';
 import { Input } from '../ui/input.js';
@@ -90,6 +91,7 @@ export class Game {
       dest: '',
       destRunway: '',
       weather: 'scattered',
+      approach: 'ils',
       hour: 9,
       wind: 8,
       wdir: 240,
@@ -560,6 +562,7 @@ export class Game {
       rw = site.end(this.opt.runway);
     ap.reset();
     ap.fd = ap.showIls = true;
+    ap.wantRnp = this.opt.approach === 'rnp';
     ap.setRunway(rw);
     ap.sel.hdg = Math.round(rw.hdgDeg);
     this.warp.reset();
@@ -685,6 +688,7 @@ export class Game {
     if (!this.flow) this.lights.land = this.opt.hour < 6.2 || this.opt.hour > 17.7 || this.weather.rain || !ac.onGround ? 1 : 0;
     if (!this.flow) this.lights.taxi = this.lights.land;
     this.called = new Set();
+    this.unst = this.unstKey = null;
     this.td = null;
     this.resultShown = false;
     this.crashT = 0;
@@ -735,6 +739,8 @@ export class Game {
     const cams = Object.keys(CAMERAS);
     if (/^(Digit|Numpad)[1-5]$/.test(c)) return this.setView(cams[+c.at(-1) - 1]);
     if (ac.crashed) return;
+    if (/^(Digit|Numpad)9$/.test(c)) return this.toggleRnp();
+    if (/^(Digit|Numpad)0$/.test(c)) return this.toggleHold();
     if (this.flow) {
       if (c.startsWith('sw:')) {
         audio.click();
@@ -827,7 +833,8 @@ export class Game {
         break;
       case 'KeyZ': {
         const r = ap.toggleAp(ac);
-        if (r === null) this.ui.note('Autopilot chỉ bật được khi đã lên cao trên 100 ft');
+        if (r === null && ac.d.raFt > 100) this.ui.note('Dưới độ cao tối thiểu của RNP phải hạ cánh bằng tay');
+        else if (r === null) this.ui.note('Autopilot chỉ bật được khi đã lên cao trên 100 ft');
         else audio.click();
         break;
       }
@@ -845,15 +852,20 @@ export class Game {
         if (!ac.onGround && ap.mode.vert === 'GS' && ac.d.raFt < 400 && ap.engaged) break;
         const on = ap.toggleApproach();
         audio.click();
-        this.ui.note(on ? `Đã chờ bắt ILS đường băng ${ap.runway.name}` : 'Đã hủy tiếp cận ILS');
+        this.ui.note(on ? `Đã chờ bắt ${ap.mode.rnp ? 'RNP' : 'ILS'} đường băng ${ap.runway.name}` : 'Đã hủy tiếp cận');
         break;
       }
       case 'Home':
+        if (ap.canGoAround(ac)) {
+          this.goAround();
+          break;
+        }
+        if (ap.toga) break;
         ap.athr = false;
         ac.lever = 1;
         break;
       case 'End':
-        ap.athr = false;
+        ap.athr = ap.toga = false;
         ac.lever = 0;
         break;
       case 'KeyH':
@@ -916,16 +928,55 @@ export class Game {
     this.audio.click();
     this.ui.note(why ? `Chưa tua được: ${why}` : this.warp.rate > 1 ? `Tua nhanh x${this.warp.rate}` : 'Tốc độ thường');
   }
+  /** Nhấn 9: đổi kiểu tiếp cận giữa ILS và RNP. */
+  toggleRnp(on = !this.ap.mode.rnp) {
+    const { ap, ac, ui } = this;
+    if (ap.engaged && ap.mode.vert === 'GS' && ac.d.raFt < 1000) return ui.note('Quá gần đường băng, không đổi kiểu tiếp cận được');
+    const r = ap.setRnp(on);
+    this.audio.click();
+    if (r === on) ui.note(r ? 'Tiếp cận RNP: autopilot bay tới 400 ft, bạn tự hạ cánh' : 'Tiếp cận ILS: autopilot tự hạ cánh được');
+    else ui.note(`Đường băng ${ap.runway.name} không có ILS, chỉ dùng được RNP`);
+  }
+  /** Nhấn 0: vào hoặc thoát vòng chờ. p: điểm chọn trên bản đồ. */
+  toggleHold(p = null) {
+    const { ap, ac, ui } = this;
+    if (ac.crashed) return;
+    if (ap.hold && !p) {
+      const n = ap.nav;
+      ap.exitHold(ac);
+      this.audio.click();
+      return ui.note(n.hold || ap.nav === n ? `Thoát vòng chờ: về ${n.n} rồi bay tiếp` : 'Đã thoát vòng chờ');
+    }
+    if (ac.onGround || ac.d.raFt < 1500) return ui.note('Lên cao trên 1.500 ft mới bay chờ được');
+    if (['LOC', 'GA'].includes(ap.mode.lat) || ap.mode.vert === 'GS') return ui.note('Đang tiếp cận: muốn bay chờ thì bay lại trước (Home)');
+    if (p && ap.hold) ap.exitHold(ac);
+    const n = ap.startHold(ac, p);
+    this.warp.reset();
+    this.audio.click();
+    if (!ap.engaged) ap.toggleAp(ac);
+    if (!ap.athr) {
+      const spd = n.hold.spd;
+      ap.toggleAthr(ac);
+      n.hold.spd = spd;
+    }
+    ui.note(`Bay chờ tại ${n.n}. Nhấn 0 lần nữa để thoát`);
+  }
+  goAround() {
+    const { ap, ac } = this;
+    ap.goAround(ac);
+    this.warp.reset();
+    this.audio.click();
+  }
   /** Như "managed speed" của Airbus: ga tự động chọn tốc độ theo nấc cánh tà. */
   manageSpeed() {
     const { ac, ap } = this,
       d = ac.d;
-    if (!ap.athr || ac.onGround || ap.plan?.spd) return; // theo lộ trình thì autopilot tự chọn tốc độ
+    if (!ap.athr || ac.onGround || ap.plan?.spd || ap.hold?.spd || ap.around?.spd) return; // theo lộ trình thì autopilot tự chọn tốc độ
     const f = ac.flapLever;
     if (f === 4) ap.setSpd(Math.round(d.vapp));
     else if (f === 3) ap.setSpd(Math.round(d.vapp + 10));
     else if (f === 2) ap.setSpd(Math.round(Math.max(d.fSpeed, d.vapp + 18)));
-    else if (f === 1 && d.vs < 2) ap.setSpd(Math.round(d.sSpeed));
+    else if (f === 1 && d.vs < 2) ap.setSpd(Math.round(Math.min(d.sSpeed, 195)));
     else if (f === 0) ap.setSpd(Math.max(Math.round(ap.sel.spd), Math.round(d.greenDot)));
   }
   togglePush() {
@@ -1043,14 +1094,19 @@ export class Game {
     s.brake = i.brake;
     ac.revLever = i.rev && ac.onGround && ac.lever < 0.06 ? 1 : 0;
     if (i.rev && ac.onGround && ac.lever >= 0.06) ac.lever = Math.max(0, ac.lever - dt * 1.5);
-    if (i.thr) {
+    if (i.thr && !(ap.toga && i.thr > 0)) {
       if (ap.athr && !ap.retard) {
-        ap.athr = false;
+        ap.athr = ap.toga = false;
         this.ui.note('Đã tắt ga tự động');
       }
+      const was = ac.lever;
       ac.lever = clamp(ac.lever + i.thr * dt * 0.42, 0, 1);
+      if (was < 0.97 && ac.lever >= 0.97 && ap.canGoAround(ac)) this.goAround(); // đẩy hết ga khi đang tiếp cận
     }
-    if (this.ui.touchThr !== null && !ap.athr) ac.lever = this.ui.touchThr;
+    if (this.ui.touchThr !== null && !ap.athr) {
+      ac.lever = this.ui.touchThr;
+      if (ac.lever > 0.97 && ap.canGoAround(ac)) this.goAround();
+    }
     if (ap.engaged && (Math.abs(i.pitch) > 0.28 || Math.abs(i.roll) > 0.5) && !ac.onGround) {
       ap.engaged = false;
       ap.events.push('ap-off');
@@ -1166,18 +1222,29 @@ export class Game {
         ui.note('Autopilot đã ngắt');
       } else if (e === 'retard') audio.say('Retard. Retard.', { urgent: true });
       else if (e === 'nav-done') ui.note(`Đã tới ${ap.lastNav}, giữ hướng hiện tại`);
-      else if (e === 'nav-ils' && ap.plan?.on) ui.note(`Đã vào trục đường băng ${ap.runway.name}, autopilot sẽ tự bắt ILS`);
-      else if (e === 'plan-next') ui.note(`Đã qua ${ap.lastNav}, tiếp theo: ${ap.plan.next?.name || 'đón ILS ' + ap.plan.arr.name}`);
+      else if (e === 'nav-ils' && (ap.plan?.on || ap.around)) ui.note(`Đã vào trục đường băng ${ap.runway.name}, autopilot sẽ tự bắt ${ap.mode.rnp ? 'RNP' : 'ILS'}`);
+      else if (e === 'rnp-min') {
+        audio.apOff();
+        ui.note('Tới độ cao tối thiểu: autopilot đã ngắt, bạn hạ cánh bằng tay');
+      } else if (e === 'ga') {
+        this.landCall = false;
+        if (!this.flow) this.coach.goAround();
+        ui.note('Bay lại: ga TOGA, giữ hướng đường băng');
+      } else if (e === 'ga-acc') ui.note('Ga tự động đã hoạt động lại, đang tăng tốc');
+      else if (e === 'ga-nav') ui.note(`Đang vòng về tiếp cận lại đường băng ${ap.runway.name}`);
+      else if (e === 'hold-in') ui.note(`Vào vòng chờ, nhập kiểu ${{ direct: 'thẳng', tear: 'giọt nước', par: 'song song' }[ap.hold?.entry] || 'thẳng'}`);
+      else if (e === 'hold-lap') ui.note(`Xong ${ap.hold?.laps} vòng chờ`);
+      else if (e === 'plan-next') ui.note(`Đã qua ${ap.lastNav}, tiếp theo: ${ap.plan.next?.name || `đón ${ap.mode.rnp ? 'RNP' : 'ILS'} ${ap.plan.arr.name}`}`);
       else if (e === 'plan-des') ui.note(`Bắt đầu hạ độ cao xuống ${ap.plan.to.name}`);
       else if (e === 'plan-arr') this.streamWorld();
-      else if (e === 'nav-ils') ui.note(`Đã vào trục đường băng ${ap.runway.name}. ${ui.isTouch ? 'Bấm ILS' : 'Nhấn I'} để hạ cánh`);
+      else if (e === 'nav-ils') ui.note(`Đã vào trục đường băng ${ap.runway.name}. ${ui.isTouch ? `Bấm ${ap.mode.rnp ? 'RNP' : 'ILS'}` : 'Nhấn I'} để hạ cánh`);
       else if (e === 'loc') {
         if (ap.plan && !this.flow && !this.landCall) {
           this.landCall = true;
           this.atc('landing');
-        } else ui.note('Đã bắt tia LOC');
+        } else ui.note(ap.mode.rnp ? 'Đã vào trục RNP' : 'Đã bắt tia LOC');
       }
-      else if (e === 'gs') ui.note('Đã bắt tia G/S, đang xuống theo ILS');
+      else if (e === 'gs') ui.note(ap.mode.rnp ? 'FINAL APP: đang xuống theo đường RNP' : 'Đã bắt tia G/S, đang xuống theo ILS');
     }
     for (const e of ac.events.splice(0)) {
       if (e.t === 'contact') {
@@ -1188,7 +1255,7 @@ export class Game {
         this.flown = true;
         if (this.td && !this.resultShown) this.td.bounces++;
       }
-      if (e.t === 'touchdown' && this.flown !== null && (e.air > 8 || this.td)) {
+      if (e.t === 'touchdown' && !ap.toga && this.flown !== null && (e.air > 8 || this.td)) {
         const rw = this.airports.onRunway(ac.pos.x, ac.pos.z, 2);
         if (!this.td) {
           this.rec.touchdownAt = e.at;
@@ -1305,7 +1372,7 @@ export class Game {
 
   /** Gọi độ cao, cảnh báo GPWS, thông điệp ECAM. */
   monitor(dt) {
-    const { ac, ap, audio, called } = this,
+    const { ac, ap, audio, called, ui } = this,
       d = ac.d,
       ra = d.raFt,
       A = this.alerts;
@@ -1319,6 +1386,7 @@ export class Game {
       this.ui.alerts(A);
       return;
     }
+    const rnp = ap.mode.rnp && ap.mode.vert === 'GS';
     if (!ac.onGround && d.vs < -0.5 && d.gs > 35) {
       for (const h of [2500, 1000, 500, 400, 300, 200, 100, 50, 40, 30, 20, 10])
         if (ra < h && ra > h - Math.max(6, -d.vs * 1.4) && !called.has(h)) {
@@ -1327,9 +1395,9 @@ export class Game {
             2500: 'Twenty five hundred',
             1000: 'One thousand',
             500: 'Five hundred',
-            400: 'Four hundred',
+            400: rnp ? 'Minimum' : 'Four hundred',
             300: 'Three hundred',
-            200: 'Minimum',
+            200: rnp ? 'Two hundred' : 'Minimum',
             100: 'One hundred',
             50: 'Fifty',
             40: 'Forty',
@@ -1375,6 +1443,20 @@ export class Game {
       ac.onGround && ac.lever > 0.75 && d.gs < 45 && !this.td && (ac.flapLever === 0 || ac.flapLever === 4 || ac.parkBrake),
       null,
     );
+    // chưa ổn định ở 1.000 và 500 ft: chỉ báo, người lái tự quyết định bay lại. Bay tay thì không xét
+    const app = ap.engaged && (ap.mode.lat === 'LOC' || ap.mode.vert === 'GS') && air;
+    if (!app || ra > 1050 || ra < 30) this.unst = null;
+    else if (!this.unst && (ra < 1000 ? ra > 940 : false)) this.unst = unstable(ac, ap).length ? 1000 : null;
+    if (app && ra < 500 && ra > 440 && this.unst !== 500 && unstable(ac, ap).length) this.unst = 500;
+    const bad = this.unst ? unstable(ac, ap) : [];
+    if (!bad.length) this.unst = null;
+    // số trong câu đổi từng khung hình: chỉ viết lại khi lý do đổi
+    const why = bad.join().replace(/\d+/g, '');
+    if (why !== this.unstKey) {
+      this.unstKey = why;
+      this.unstText = bad.slice(0, 3).join(', ');
+    }
+    on('unst', `CHƯA ỔN ĐỊNH: ${this.unstText}. ${ui.isTouch ? 'Bấm TOGA' : 'Nhấn Home'} để bay lại`, this.unst === 500 ? 'red' : 'amber', bad.length, this.unst === 500 ? 'Unstable. Go around.' : 'Unstable', 6);
     const ob = ac.vel.y < 4 && air && ra > 60 && ra < 1100 ? this.lookAhead() : 0;
     on('terr', 'Chướng ngại phía trước', 'red', ob, 'Terrain ahead. Pull up!', 2.2);
     const cfg = A.get('cfg');

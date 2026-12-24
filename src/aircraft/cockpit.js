@@ -359,8 +359,8 @@ export class Cockpit {
     btn(-0.03, 0.731, 'AP1', 'Tự động lái (Z)', 'ap', (s) => s.ap.engaged);
     btn(0.012, 0.731, 'AP2', 'Tự động lái (Z)', 'ap', () => false);
     btn(-0.009, 0.703, 'A/THR', 'Ga tự động (T)', 'athr', (s) => s.ap.athr);
-    btn(-0.142, 0.703, 'LOC', 'Bắt LOC/ILS (I)', 'appr', (s) => s.ap.mode.lat === 'LOC' || s.ap.mode.armLoc);
-    btn(0.14, 0.703, 'APPR', 'Tiếp cận ILS (I)', 'appr', (s) => s.ap.mode.vert === 'GS' || s.ap.mode.armGs);
+    btn(-0.142, 0.703, 'LOC', 'Bắt trục đường băng (I)', 'appr', (s) => s.ap.mode.lat === 'LOC' || s.ap.mode.armLoc);
+    btn(0.14, 0.703, 'APPR', 'Tiếp cận ILS hoặc RNP (I)', 'appr', (s) => s.ap.mode.vert === 'GS' || s.ap.mode.armGs);
     for (const x of [-0.62, 0.62]) {
       this.box(0.24, 0.1, 0.09, x, 0.735, 2.715, M.panel);
       for (const k of [-0.07, 0, 0.07]) {

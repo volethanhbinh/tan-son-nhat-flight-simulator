@@ -1,4 +1,6 @@
 import { ilsPoint } from '../sim/autopilot.js';
+import { holdShape } from '../sim/hold.js';
+import { burnFor, holdMinutes, HOLD_FUEL } from '../sim/fuel.js';
 import { NAVAIDS } from '../world/routes.js';
 import { loadCountry } from '../world/world.js';
 import { COUNTRY } from '../world/ground.js';
@@ -112,6 +114,14 @@ export class FlightMap {
     });
     $('mapGo').onclick = back(() => {
       if (this.sel) game.navTo(this.sel);
+    });
+    $('mapHold').onclick = back(() => {
+      const t = this.sel;
+      if (this.g.ap.hold && (!t || same(t, this.g.ap.nav))) this.g.toggleHold();
+      else if (!t || same(t, this.g.ap.nav)) this.g.toggleHold(this.g.ap.plan?.on ? null : t && !t.ils ? t : null);
+      else this.g.toggleHold({ ...this.pos(t), n: t.n });
+      this.sel = null;
+      this.card();
     });
     $('mapStop').onclick = back(() => {
       game.cancelNav();
@@ -377,7 +387,7 @@ export class FlightMap {
     this.dirty = true;
   }
   ilsTarget() {
-    return { ils: true, n: 'Điểm đón ILS ' + this.g.ap.runway.name };
+    return { ils: true, n: `Điểm đón ${this.g.ap.mode.rnp ? 'RNP' : 'ILS'} ${this.g.ap.runway.name}` };
   }
   pos(t) {
     return t.ils ? ilsPoint(this.g.ap.runway) : t;
@@ -421,6 +431,11 @@ export class FlightMap {
     ui.cls('mapAp', 'on', ap.engaged);
     ui.cls('mapLoc', 'on', ap.mode.lat === 'LOC');
     ui.cls('mapLoc', 'arm', ap.mode.armLoc);
+    const kind = ap.mode.rnp ? 'RNP' : 'ILS',
+      hold = ap.hold;
+    ui.set('mapLoc', kind);
+    ui.set('mapRnp', ap.mode.rnp ? 'Dùng ILS' : 'Dùng RNP');
+    ui.set('mapIls', 'Điểm đón ' + kind);
     ui.set('mapWarn', air && !ap.engaged ? 'Autopilot đang tắt, bạn vẫn đang tự lái' : '');
     ui.cls('mapMe', 'on', this.follow);
     $('mapPlan').hidden = !ap.plan || (ap.plan.on && ap.plan.vert && ap.plan.spd);
@@ -438,6 +453,8 @@ export class FlightMap {
     }
     const brg = Math.round(wrap360(Math.atan2(way[0].x - ac.pos.x, -(way[0].z - ac.pos.z)) * RAD)) % 360,
       min = len / d.gs / 60;
+    if (active && hold) return this.holdCard(d);
+    ui.set('mapHold', 'Bay chờ tại đây');
     ui.set('mapName', plan ? `Đến ${plan.to.name}${plan.next ? ', qua ' + plan.next.name : ''}` : t.n);
     ui.set(
       'mapInfo',
@@ -457,19 +474,35 @@ export class FlightMap {
         : low
         ? `Trên đường có nhà cao ${num(top / FT)} ft. Đặt độ cao từ ${num(safe)} ft.`
         : t.ils && ap.sel.alt > ilsAlt
-          ? `Đặt độ cao ${num(ilsAlt)} ft trở xuống để bắt được tia ILS.`
+          ? `Đặt độ cao ${num(ilsAlt)} ft trở xuống để bắt được ${ap.mode.rnp ? 'đường RNP' : 'tia ILS'}.`
           : active && !ap.engaged
             ? air
               ? 'Bật AP để máy bay tự bay tới.'
               : 'Cất cánh xong bật AP để máy bay tự bay tới.'
             : t.ils && active
-              ? 'Khi vào trục đường băng, bấm ILS để hạ cánh.'
+              ? `Khi vào trục đường băng, bấm ${kind} để hạ cánh.`
               : '',
     );
     ui.cls('mapHint', 'warn', low || (!plan && !!t.ils && ap.sel.alt > ilsAlt));
     $('mapGo').hidden = active;
     $('mapStop').hidden = !active;
     $('mapDrop').hidden = active;
+    $('mapHold').hidden = !air;
+  }
+  /** Thẻ khi đang bay chờ: số vòng và thời gian còn chờ được theo nhiên liệu. */
+  holdCard(d) {
+    const { ac, ap, flow } = this.g,
+      { ui } = this,
+      h = ap.hold,
+      left = ap.plan ? (ap.plan.left || 0) + 8 * NM : 25 * NM,
+      min = holdMinutes(ac, flow ? flow.needFuel() : burnFor(left) + HOLD_FUEL);
+    ui.set('mapName', `Bay chờ tại ${ap.nav.n}`);
+    ui.set('mapInfo', `${h.entry ? `Đã xong ${h.laps} vòng` : `Còn ${num(Math.hypot(ap.nav.x - ac.pos.x, ap.nav.z - ac.pos.z) / NM, 1)} dặm tới điểm chờ`} · ${Math.round(d.ias)} kt`);
+    ui.set('mapHint', min < 1 ? 'Nhiên liệu đã sát mức dự trữ: thoát vòng chờ ngay.' : `Nhiên liệu còn cho khoảng ${num(Math.floor(min))} phút bay chờ nữa.`);
+    ui.cls('mapHint', 'warn', min < 10);
+    ui.set('mapHold', 'Thoát vòng chờ');
+    $('mapHold').hidden = false;
+    $('mapGo').hidden = $('mapStop').hidden = $('mapDrop').hidden = true;
   }
 
   // ---------- Vẽ ----------
@@ -652,6 +685,10 @@ export class FlightMap {
       g.strokeStyle = COL.nav;
       g.lineWidth = 3 * m;
       this.path(g, [ac.pos, ...legs]);
+      if (ap.hold) {
+        const ring = holdShape(ap.nav);
+        if (ring.length) this.path(g, ring);
+      }
     }
     g.restore();
 
@@ -739,7 +776,7 @@ export class FlightMap {
       g.closePath();
       g.fill();
       g.stroke();
-      if (seen(p)) this.label(g, 'Đón ILS ' + rw.name, p[0] + 12, p[1], '#ffd0f6', 12.5);
+      if (seen(p)) this.label(g, `Đón ${ap.mode.rnp ? 'RNP' : 'ILS'} ${rw.name}`, p[0] + 12, p[1], '#ffd0f6', 12.5);
     }
     if (traffic.group.visible && m < 300) {
       const t = traffic.group.position,

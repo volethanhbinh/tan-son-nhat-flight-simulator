@@ -1,6 +1,7 @@
+import { fma, FmaWatch } from '../sim/fma.js';
 import { QUALITY } from '../gfx/pipeline.js';
 import { LIVERIES } from '../aircraft/livery.js';
-import { WEATHER, MODES, missionsAt, KEYS, CAMERAS } from '../game/config.js';
+import { APPROACHES, WEATHER, MODES, missionsAt, KEYS, CAMERAS } from '../game/config.js';
 import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
 import { planRoute } from '../world/routes.js';
 import { FPM, NM, clamp } from '../sim/units.js';
@@ -39,6 +40,8 @@ const TOUCH_NAMES = {
   Q: 'Gọi ATC',
   E: 'Xác nhận',
   Y: 'Công tắc',
+  Home: 'TOGA',
+  0: 'Chờ',
 };
 const pad = (n, k) => String(Math.round(n)).padStart(k, '0');
 
@@ -48,6 +51,7 @@ export class UI {
     this.g = game;
     this.cache = new Map();
     this.touchThr = null;
+    this.watch = new FmaWatch();
     this.capT = 0;
     this.tAcc = 0;
     this.el = document.body;
@@ -159,6 +163,15 @@ export class UI {
       () => o.mode,
       (v) => {
         o.mode = v;
+        g.save();
+      },
+    );
+    this.seg(
+      'optApproach',
+      Object.entries(APPROACHES),
+      () => o.approach,
+      (v) => {
+        o.approach = v;
         g.save();
       },
     );
@@ -383,7 +396,7 @@ export class UI {
       $('coachStep').textContent = c.n;
       $('coachText').innerHTML = this.isTouch
         ? c.t
-            .replace(/<kbd>(.*?)<\/kbd>/g, (m, q) => (TOUCH_NAMES[q] ? `<kbd${/^[A-Z]$/.test(q) && !'WSADRC'.includes(q) && this.g.flow ? ` data-c="Key${q}"` : ''}>${TOUCH_NAMES[q]}</kbd>` : m))
+            .replace(/<kbd>(.*?)<\/kbd>/g, (m, q) => (TOUCH_NAMES[q] ? `<kbd${/^[A-Z]$/.test(q) && !'WSADRC'.includes(q) && this.g.flow ? ` data-c="Key${q}"` : ''}>${q === 'I' && this.g.ap.mode.rnp ? 'RNP' : TOUCH_NAMES[q]}</kbd>` : m))
             .replace(/(<kbd>[^<]*<\/kbd>) \1/g, '$1')
             .replace('phím mũi tên', 'cần lái bên trái')
         : c.t;
@@ -440,6 +453,7 @@ export class UI {
     if (this.isTouch) {
       const onStand = this.g.mission === 'taxi' && ac.onGround && (this.g.push || this.g.pushed < 30); // chuyến đầy đủ gọi xe đẩy ở bảng công tắc
       $('tPush').hidden = !onStand;
+      $('tToga').hidden = !(ap.toga || ap.canGoAround(ac));
     }
     const rev = ac.engines[0].reverse > 0.3,
       n1 = ac.engines[0].n1;
@@ -490,10 +504,34 @@ export class UI {
     this.cls('apAthr', 'on', ap.athr);
     this.cls('apIls', 'on', ap.mode.lat === 'LOC');
     this.cls('apIls', 'arm', ap.mode.armLoc);
+    const { rnp } = ap.mode;
+    this.set('apIls', rnp ? 'RNP' : 'ILS');
+    this.set('ilsKind', rnp ? 'RNP' : 'ILS');
+    this.set('apRnp', rnp ? 'Dùng ILS' : 'Dùng RNP');
+    this.cls('apHold', 'on', !!ap.hold);
+    this.cls('apToga', 'on', ap.toga);
+    this.fma();
     this.set('selSpd', String(Math.round(ap.sel.spd)));
     this.set('selHdg', ap.mode.lat === 'NAV' ? 'NAV' : pad(ap.sel.hdg, 3));
     this.set('selAlt', String(Math.round(ap.sel.alt)));
     this.set('selVs', ap.mode.vert === 'VS' ? (ap.sel.vs > 0 ? '+' : '') + ap.sel.vs : ap.mode.vert === 'GS' ? 'G/S' : '—');
+  }
+
+  /** Dòng mode nhỏ trong khung autopilot, cùng nguồn với FMA trên PFD. */
+  fma() {
+    const { ac, ap } = this.g,
+      f = fma(ac, ap),
+      box = this.watch.update(f, performance.now() / 1000),
+      put = (id, t, c, cls = '') => {
+        this.set(id, t);
+        const k = `${c} ${cls}`.trim();
+        if ($(id).className !== k) $(id).className = k;
+      };
+    put('fmaThr', f.thr.t, f.thr.c, box.thr ? 'new' : '');
+    put('fmaVert', f.both || f.vert.t, 'g', `${box.both || box.vert ? 'new' : ''} ${f.both ? 'wide' : ''}`);
+    put('fmaLat', f.lat.t, 'g', box.lat ? 'new' : '');
+    $('fmaLat').hidden = !!f.both;
+    this.set('fmaNote', f.note ? `${f.note}: mở phanh gió (K)` : '');
   }
 
   // ---------- Hộp thoại ----------
@@ -768,7 +806,7 @@ export class UI {
       tv = (e) => {
         const r = th.getBoundingClientRect();
         this.touchThr = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
-        if (g.ap) g.ap.athr = false;
+        if (g.ap && !(g.ap.toga && this.touchThr > 0.9)) g.ap.athr = g.ap.toga = false;
       };
     let tid = null;
     th.onpointerdown = (e) => {

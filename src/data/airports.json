@@ -69,6 +69,8 @@
     },
     "simulated": [
       "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
+      "Tiếp cận RNP: đường bay thẳng trục, dốc 3 độ, độ cao tối thiểu 400 ft trên ngưỡng",
+      "Bay lại: giữ hướng đường băng lên 3.000 ft rồi vòng về; vị trí và hướng vòng chờ",
       "PAPI và đèn tiếp cận",
       "Bề rộng đường băng 46 m",
       "Vị trí LANHI, SAPEN và đài VOR TSN (không có nguồn kèm theo)",
@@ -126,6 +128,8 @@
     },
     "simulated": [
       "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
+      "Tiếp cận RNP: đường bay thẳng trục, dốc 3 độ, độ cao tối thiểu 400 ft trên ngưỡng",
+      "Bay lại: giữ hướng đường băng lên 3.000 ft rồi vòng về; vị trí và hướng vòng chờ",
       "PAPI và đèn tiếp cận",
       "Ngưỡng dời để bằng 0: OpenStreetMap và OurAirports lệch nhau 150 đến 300 m ở băng 17L/35R, chưa xác nhận",
       "Chiều cao và biển tên nhà ga",

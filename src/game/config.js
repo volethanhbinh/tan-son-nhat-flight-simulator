@@ -92,6 +92,9 @@ export const missionsAt = (site, dest) =>
           : m,
   );
 
+/** Kiểu tiếp cận. */
+export const APPROACHES = { ils: 'ILS', rnp: 'RNP (GPS)' };
+
 /** Chế độ của chuyến đầy đủ. */
 export const MODES = { guide: 'Hướng dẫn', real: 'Thực tế' };
 
@@ -104,7 +107,7 @@ export const KEYS = [
       ['A / D', 'Bàn đạp hướng, bánh mũi'],
       ['Shift', 'Giữ kèm để lái thật nhẹ'],
       ['W / S', 'Tăng / giảm ga'],
-      ['Home / End', 'Ga tối đa / ga nhỏ nhất'],
+      ['Home / End', 'Ga tối đa / ga nhỏ nhất. Đang tiếp cận thì Home là TOGA: bay lại'],
     ],
   ],
   [
@@ -127,7 +130,9 @@ export const KEYS = [
     [
       ['Z', 'Bật / tắt autopilot'],
       ['T', 'Bật / tắt ga tự động'],
-      ['I', 'Bắt ILS để tự tiếp cận và hạ cánh'],
+      ['I', 'Bắt ILS hoặc RNP để tự tiếp cận'],
+      ['9', 'Đổi kiểu tiếp cận: ILS (tự hạ cánh) hoặc RNP (bay tới 400 ft)'],
+      ['0', 'Vào / thoát vòng chờ'],
       ['X', 'Tua nhanh x2, x4, x8, x16 khi autopilot đang bay ổn định'],
     ],
   ],

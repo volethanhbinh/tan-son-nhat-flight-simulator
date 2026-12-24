@@ -84,6 +84,7 @@ export class Airport {
           gsOffset: cfg.gsOffset[i],
           gsSide: cfg.gsSide[i],
           als: cfg.als[i],
+          ils: cfg.ils?.[i] ?? true, // false: không có ILS, chỉ tiếp cận RNP
         };
       }),
     );

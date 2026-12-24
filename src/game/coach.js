@@ -58,8 +58,8 @@ const TAKEOFF = [
 const LANDING = [
   {
     n: 'Tiếp cận',
-    t: () =>
-      `Đường băng ở ngay phía trước, ga tự động đang giữ tốc độ. Dùng phím mũi tên giữ hai điểm hồng ILS nằm giữa vạch. Muốn máy bay tự hạ cánh: nhấn ${k('Z')} rồi ${k('T')}.`,
+    t: ({ ap }) =>
+      `Đường băng ở ngay phía trước, ga tự động đang giữ tốc độ. Dùng phím mũi tên giữ hai ${ap.mode.rnp ? 'mốc lệch RNP' : 'điểm hồng ILS'} nằm giữa vạch. ${ap.mode.rnp ? 'Muốn autopilot bay giúp tới 400 ft' : 'Muốn máy bay tự hạ cánh'}: nhấn ${k('Z')} rồi ${k('T')}.`,
     ok: ({ stay, ap }) => stay > 11 || ap.ils?.dist < 12500,
   },
   {
@@ -106,6 +106,44 @@ const LANDING = [
     t: () => `Giữ ${k('R')} đảo chiều lực đẩy và ${k('Space')} để phanh. Giữ tim bằng ${k('A')} ${k('D')}.`,
     ok: ({ d }) => d.gs < 12,
   },
+];
+
+/** Bay lại: lên theo hướng đường băng, thu gọn, rồi autopilot vòng về tiếp cận lần nữa. */
+const AROUND = [
+  {
+    n: 'Bay lại',
+    t: ({ ap, ac }) =>
+      `${ap.engaged ? 'Ga TOGA, autopilot đang leo.' : 'Ga TOGA: nâng mũi khoảng 15 độ theo Flight Director.'} ${ac.flapLever > 3 ? `Nhấn ${k('V')} thu một nấc cánh tà.` : `Khi đã lên đều, nhấn ${k('G')} thu càng.`}`,
+    ok: ({ ac }) => ac.flapLever < 4 && !ac.gearDown,
+  },
+  {
+    n: 'Tăng tốc',
+    t: ({ ap, ac, d }) =>
+      ap.toga
+        ? 'Lên 1.500 ft ga tự động sẽ hoạt động lại và máy bay tăng tốc.'
+        : ac.flapLever > 1
+          ? d.ias > d.fSpeed
+            ? `Nhấn ${k('V')} thu cánh tà về nấc ${ac.flapLever - 1}.`
+            : `Chờ trên ${Math.ceil(d.fSpeed)} kt để thu tiếp cánh tà. Hiện tại ${Math.round(d.ias)} kt.`
+          : ap.engaged
+            ? 'Autopilot đang lên độ cao bay lại.'
+            : `Nhấn ${k('Z')} để autopilot tự vòng về tiếp cận lần nữa.`,
+    ok: ({ ap, ac }) => ap.mode.lat !== 'GA' && ac.flapLever <= 1,
+  },
+  {
+    n: 'Vòng lại',
+    t: ({ ap }) =>
+      ap.nav || ap.mode.armLoc
+        ? `Autopilot đang vòng về trục đường băng ${ap.runway.name} và sẽ tự bắt ${ap.mode.rnp ? 'RNP' : 'ILS'}.`
+        : `Bạn đang tự chọn hướng. Mở bản đồ ${k('Tab')} chọn Điểm đón để autopilot vòng về.`,
+    ok: ({ ap }) => ap.mode.lat === 'LOC' && ap.ils?.dist < 9.5 * NM,
+  },
+  {
+    n: 'Thả cánh tà',
+    t: ({ d }) => (d.ias > 198 ? `Chờ dưới 198 kt. Hiện tại ${Math.round(d.ias)} kt.` : `Nhấn ${k('F')} để thả cánh tà nấc 2.`),
+    ok: ({ ac }) => ac.flapLever >= 2,
+  },
+  ...LANDING.slice(1),
 ];
 
 const TAXI = [
@@ -213,11 +251,11 @@ const ROUTE = [
     ok: ({ ac }) => ac.flapLever >= 1,
   },
   {
-    n: 'Chờ bắt ILS',
-    t: ({ d, ac }) =>
+    n: 'Ra trục đường băng',
+    t: ({ d, ac, ap }) =>
       ac.flapLever < 2 && d.ias < 198
         ? `Nhấn ${k('F')} để thả cánh tà nấc 2.`
-        : 'Autopilot đang ra trục đường băng và sẽ tự bắt ILS.',
+        : `Autopilot đang ra trục đường băng và sẽ tự bắt ${ap.mode.rnp ? 'RNP' : 'ILS'}.`,
     ok: ({ ap }) => ap.mode.lat === 'LOC' && ap.ils?.dist < 9.5 * NM,
   },
   ...LANDING.slice(1),
@@ -232,6 +270,13 @@ export class Coach {
     this.stay = 0;
     this.done = false;
     this.html = null;
+  }
+  /** Người chơi vừa nhấn TOGA khi đang tiếp cận. */
+  goAround() {
+    this.steps = AROUND;
+    this.i = 0;
+    this.stay = 0;
+    this.done = false;
   }
   /** Khi đang bay mà quay lại tiếp cận, chuyển sang bài hạ cánh. */
   toLanding() {
@@ -249,6 +294,12 @@ export class Coach {
     const { ac, d, ap } = g;
     if (this.done && !ac.onGround && d.raFt < 2800 && (ac.gearDown || ap.mode.vert === 'GS') && d.vs < 100 * FPM)
       this.toLanding();
+    const h = ap.hold;
+    if (h)
+      return {
+        n: 'Bay chờ',
+        t: `${h.entry ? `Đang bay chờ tại ${ap.nav.n}, ${h.laps ? `đã xong ${h.laps} vòng` : 'vòng đầu tiên'}.` : `Đang bay tới điểm chờ ${ap.nav.n}.`} Nhấn ${k('0')} để thoát vòng chờ và bay tiếp.`,
+      };
     if (this.done) return null;
     let s = this.steps[this.i];
     while (s && s.ok(g)) {
@@ -264,11 +315,13 @@ export class Coach {
     // autoland: không cần nhắc kéo cần
     if (ap.engaged && (s === LANDING[4] || s === LANDING[5]) && !ac.onGround)
       return {
-        n: 'Tự động hạ cánh',
+        n: ap.mode.rnp ? 'Tiếp cận RNP' : 'Tự động hạ cánh',
         t:
-          ap.mode.vert === 'GS'
+          ap.mode.vert === 'GS' && ap.mode.rnp
+            ? 'Autopilot đang bay theo đường RNP và sẽ ngắt ở 400 ft. Chuẩn bị cầm lái hạ cánh, chưa ổn thì nhấn <kbd>Home</kbd> để bay lại.'
+            : ap.mode.vert === 'GS'
             ? 'Autopilot đang theo tia ILS và sẽ tự kéo bằng. Nhấn <kbd>Z</kbd> nếu muốn tự lái.'
-            : `Autopilot đang bay, chờ bắt tia ILS. ${ap.mode.armLoc || ap.mode.lat === 'LOC' ? '' : 'Nhấn <kbd>I</kbd> để bắt ILS.'}`,
+            : `Autopilot đang bay, chờ bắt ${ap.mode.rnp ? 'đường RNP' : 'tia ILS'}. ${ap.mode.armLoc || ap.mode.lat === 'LOC' ? '' : `Nhấn <kbd>I</kbd> để bắt ${ap.mode.rnp ? 'RNP' : 'ILS'}.`}`,
       };
     return { n: s.n, t: s.t(g) };
   }

@@ -36,6 +36,7 @@
         <div class="opt" data-route hidden><span class="lab">Đường băng đến</span><div class="seg" id="optDestRunway" role="radiogroup" aria-label="Đường băng đến"></div></div>
         <p class="opt route-info" id="routeInfo" data-route hidden></p>
         <div class="opt" data-full hidden><span class="lab">Chế độ</span><div class="seg" id="optMode" role="radiogroup" aria-label="Chế độ chuyến đầy đủ"></div></div>
+        <div class="opt"><span class="lab">Kiểu tiếp cận</span><div class="seg" id="optApproach" role="radiogroup" aria-label="Kiểu tiếp cận"></div></div>
         <div class="opt"><span class="lab">Thời tiết</span><div class="seg" id="optWeather" role="radiogroup" aria-label="Thời tiết"></div></div>
         <label class="opt"><span class="lab">Giờ <b id="hourVal">09:00</b></span><input type="range" id="optHour" min="0" max="23.75" step="0.25"></label>
         <label class="opt"><span class="lab">Gió <b id="windVal">8 kt</b></span><input type="range" id="optWind" min="0" max="35" step="1"></label>
@@ -77,9 +78,9 @@
       <div class="map-side">
         <div id="mapCard" hidden>
           <b id="mapName"></b><span id="mapInfo"></span><p id="mapHint"></p>
-          <div class="pair"><button class="primary" id="mapGo">Bay tới đây</button><button id="mapStop">Hủy dẫn đường</button><button id="mapDrop">Bỏ chọn</button></div>
+          <div class="pair"><button class="primary" id="mapGo">Bay tới đây</button><button id="mapHold">Bay chờ</button><button id="mapStop">Hủy dẫn đường</button><button id="mapDrop">Bỏ chọn</button></div>
         </div>
-        <div class="map-ap"><button id="mapAp" data-cmd="KeyZ">AP</button><button id="mapLoc" data-cmd="KeyI">ILS</button><div class="apsel" data-k="alt"><span>ALT</span><button data-d="-1">−</button><b id="mapAlt"></b><button data-d="1">+</button></div></div>
+        <div class="map-ap"><button id="mapAp" data-cmd="KeyZ">AP</button><button id="mapLoc" data-cmd="KeyI">ILS</button><button id="mapRnp" data-cmd="Digit9">RNP</button><div class="apsel" data-k="alt"><span>ALT</span><button data-d="-1">−</button><b id="mapAlt"></b><button data-d="1">+</button></div></div>
       </div>
       <small class="map-credit">© OpenStreetMap contributors · Sentinel-2 cloudless by EOX</small>
     </section>
@@ -93,7 +94,7 @@
       <div class="cell"><span>Hướng</span><b id="vHdg">000</b><i>°</i></div>
       <div class="cell"><span>Lên / xuống</span><b id="vVs">0</b><i>ft/ph</i></div>
       <div class="cell" id="cellRa"><span>Cách đất</span><b id="vRa">0</b><i>ft</i></div>
-      <div class="cell" id="cellIls"><span>ILS <em id="ilsName"></em></span><div class="ils"><u class="loc"><s id="ilsLoc"></s></u><u class="gs"><s id="ilsGs"></s></u></div></div>
+      <div class="cell" id="cellIls"><span><u id="ilsKind">ILS</u> <em id="ilsName"></em></span><div class="ils"><u class="loc"><s id="ilsLoc"></s></u><u class="gs"><s id="ilsGs"></s></u></div></div>
     </div>
 
     <div id="sys">
@@ -109,8 +110,12 @@
     </div>
 
     <div id="apbox">
+      <div id="fma" title="Mode của autopilot (FMA)"><b id="fmaThr"></b><b id="fmaVert"></b><b id="fmaLat"></b><i id="fmaNote"></i></div>
       <div class="aprow">
         <button id="apAp" data-cmd="KeyZ">AP</button><button id="apAthr" data-cmd="KeyT">A/THR</button><button id="apIls" data-cmd="KeyI">ILS</button>
+      </div>
+      <div class="aprow">
+        <button id="apRnp" data-cmd="Digit9" title="Kiểu tiếp cận ILS hoặc RNP (9)">RNP</button><button id="apHold" data-cmd="Digit0" title="Bay chờ (0)">Chờ</button><button id="apToga" data-cmd="Home" title="Ga TOGA, bay lại khi đang tiếp cận (Home)">TOGA</button>
       </div>
       <div class="apsel" data-k="spd"><span>SPD</span><button data-d="-1">−</button><b id="selSpd">180</b><button data-d="1">+</button></div>
       <div class="apsel" data-k="hdg"><span>HDG</span><button data-d="-1">−</button><b id="selHdg">250</b><button data-d="1">+</button></div>
@@ -121,7 +126,7 @@
     <div id="touch" hidden>
       <div class="stick" id="tStick"><i></i></div>
       <div class="tthr" id="tThr" role="slider" aria-label="Cần ga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span>GA</span></div>
-      <div class="tbtns"><button id="tBrake">Phanh</button><button id="tRev">Reverse</button><button id="tYawL">◀ Lái</button><button id="tYawR">Lái ▶</button><button id="tPush" hidden>Đẩy lùi</button></div>
+      <div class="tbtns"><button id="tBrake">Phanh</button><button id="tRev">Reverse</button><button id="tYawL">◀ Lái</button><button id="tYawR">Lái ▶</button><button id="tPush" hidden>Đẩy lùi</button><button id="tToga" data-cmd="Home" hidden>TOGA, bay lại</button></div>
     </div>
   </div>
 

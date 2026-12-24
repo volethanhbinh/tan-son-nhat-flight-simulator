@@ -69,6 +69,7 @@ test('hồ sơ sân bay đủ trường, có nguồn và ghi rõ phần mô ph�
       for (const k of ['names', 'ends', 'displaced', 'als', 'gsOffset', 'gsSide'])
         assert.equal(w[k].length, 2, `${r.icao} ${w.names} ${k}`);
       assert.ok(w.width >= 18 && w.width <= 75);
+      if (w.ils) assert.ok(w.ils.length === 2 && w.ils.every((q) => typeof q === 'boolean'));
       for (const a of w.als) assert.ok(['full', 'simple', 'none'].includes(a));
     }
     assert.ok(Array.isArray(r.points));

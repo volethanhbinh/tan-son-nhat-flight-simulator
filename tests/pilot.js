@@ -4,7 +4,24 @@ import { clamp, wrapPi, DEG } from '../src/sim/units.js';
 // nhấn phím được nêu; cộng thêm kỹ năng cầm lái (theo vạch xanh, chạy đà, nâng mũi).
 // Dùng chung cho test Node và chạy thử trong trình duyệt.
 
-/** io: { key(code), sw(id), set({ yaw, pitch, brake, rev, lever }) } */
+/** Tay lái đoạn cuối khi autopilot đã ngắt: bám trục và dốc 3 độ, kéo bằng. Trả về { pitch, roll, yaw }. */
+export function handFly({ ac, ap }) {
+  const d = ac.d,
+    i = ap.ils,
+    rw = ap.runway,
+    trk = wrapPi(rw.course - clamp(i.cross / 330, -1, 1) * 35 * DEG - d.track),
+    bank = clamp(Math.atan((d.tas * 0.2 * trk) / 9.81), -15 * DEG, 15 * DEG),
+    base = -d.gs * Math.tan(3 * DEG),
+    low = d.raFt < 60,
+    vs = low ? Math.max(-(d.ra * 0.2 + 0.5), base) : base + clamp((i.gsH - i.h) * 0.2, -3, 3);
+  return {
+    roll: clamp((bank - d.phi) * 4 - d.p * 2, -1, 1),
+    yaw: d.raFt < 30 ? clamp(wrapPi(rw.course - d.psi) * 4, -0.7, 0.7) : 0,
+    pitch: clamp(((vs - d.vs) / d.tas) * (low ? 28 : 9) - ac.gammaDot * 5, -0.6, 1),
+  };
+}
+
+/** io: { key(code), sw(id), set({ yaw, pitch, roll, brake, rev, lever }) } */
 export class Pilot {
   constructor(flight, io) {
     this.f = flight;
@@ -29,8 +46,8 @@ export class Pilot {
     if (!g) return;
     const keys = [...g.t.matchAll(/<kbd>(.*?)<\/kbd>/g)].map((m) => m[1]);
     // các bước cầm lái đã có hands() lo
-    if (['roll', 'toga', 'vr', 'rot', 'slow', 'line'].includes(id) && !keys.includes('N')) return;
-    if (id === 'td' || (id === 'full' && f.ac.gearPos < 0.9)) return;
+    if (!f.around && ['roll', 'toga', 'vr', 'rot', 'slow', 'line'].includes(id) && !keys.includes('N')) return;
+    if (!f.around && !f.ap.hold && (id === 'td' || (id === 'full' && f.ac.gearPos < 0.9))) return;
     if (g.hi) {
       this.io.sw(g.hi);
       this.act(1);
@@ -50,7 +67,7 @@ export class Pilot {
   hands() {
     const { f } = this,
       { ac, d } = f,
-      o = { yaw: 0, pitch: 0, brake: 0, rev: 0, lever: null };
+      o = { yaw: 0, pitch: 0, roll: 0, brake: 0, rev: 0, lever: null };
     if (f.pushing) return this.io.set(o);
     const ph = f.phase.id;
     if (!ac.onGround) {
@@ -58,6 +75,7 @@ export class Pilot {
         o.pitch = clamp((13 * DEG - d.theta) * 4, -0.5, 0.6);
         o.lever = 1;
       }
+      if (!f.ap.engaged && ph === 'approach' && f.ap.mode.vert === 'GS') Object.assign(o, handFly(f));
       return this.io.set(o);
     }
     if (ph === 'takeoff' && f.linedUp() && !ac.parkBrake) {
@@ -73,6 +91,9 @@ export class Pilot {
       return this.io.set(o);
     }
     if (ph === 'landing' && d.gs > 20) {
+      // tự hạ cánh thì phải tự giữ tim
+      const i = f.ap.ils;
+      if (!f.ap.engaged) o.yaw = clamp(wrapPi(f.ap.runway.course - clamp(i.cross / 60, -1, 1) * 6 * DEG - d.track) * 7 - d.r * 2, -1, 1);
       o.rev = d.gs > 35 ? 1 : 0;
       return this.io.set(o);
     }
@@ -148,6 +169,14 @@ export function keyboard(f, notes = []) {
         return;
       case 'KeyI':
         return void ap.toggleApproach();
+      case 'Digit9':
+        return void ap.setRnp(!ap.mode.rnp);
+      case 'Digit0':
+        return void (ap.hold ? ap.exitHold(ac) : ap.startHold(ac));
+      case 'Home':
+        if (ap.canGoAround(ac)) ap.goAround(ac);
+        else ac.lever = 1;
+        return;
     }
   };
 }

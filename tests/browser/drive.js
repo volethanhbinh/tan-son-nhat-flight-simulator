@@ -22,8 +22,8 @@ export async function start(mode = 'guide', view = 'cockpit') {
 /** Phi công ảo cầm lái. */
 export function take() {
   const g = window.game,
-    st = { yaw: 0, pitch: 0, brake: 0, rev: 0 };
-  g.input.update = () => ({ pitch: st.pitch, roll: 0, yaw: st.yaw, thr: 0, thrAbs: null, brake: st.brake, rev: st.rev });
+    st = { yaw: 0, pitch: 0, roll: 0, brake: 0, rev: 0 };
+  g.input.update = () => ({ pitch: st.pitch, roll: st.roll, yaw: st.yaw, thr: 0, thrAbs: null, brake: st.brake, rev: st.rev });
   pilot = new Pilot(g.flow, {
     key: (c) => g.cmd(c),
     sw: (id) => g.cmd('sw:' + id),

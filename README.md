@@ -7,7 +7,7 @@ Bay trọn chặng theo lộ trình bằng autopilot, có tua nhanh (phím X). C
 
 - **Bản đồ thật**: hai đường băng 07L/25R và 07R/25L, đường lăn, bến đỗ, ống lồng, nhà ga T1/T2/T3, đài chỉ huy, sông Sài Gòn, đường phố và khoảng 78.000 tòa nhà lấy từ OpenStreetMap, phủ ảnh vệ tinh Sentinel-2. Chỗ bản đồ chưa vẽ nhà thì game tự lấp bằng nhà phố. Landmark 81 và Bitexco dựng riêng.
 - **Mô hình bay**: 6 bậc tự do, luật điều khiển fly-by-wire (tự giữ quỹ đạo, chống thất tốc, giới hạn nghiêng), động cơ tăng tốc có trễ, hiệu ứng mặt đất, giảm xóc càng, phanh, đảo chiều lực đẩy, gió và nhiễu động.
-- **Autopilot**: giữ tốc độ, hướng, độ cao, V/S, bắt ILS và tự hạ cánh.
+- **Autopilot**: giữ tốc độ, hướng, độ cao, V/S, bắt ILS và tự hạ cánh. Bay chặng thì tự leo, bay bằng, hạ độ cao theo lộ trình. Có bay chờ, bay lại (TOGA) và tiếp cận RNP bằng GPS; mode hiện trên FMA.
 - **Buồng lái 3D**: PFD, ND, ECAM, FCU hoạt động, bấm và lăn chuột trực tiếp lên núm.
 - **Chuyến đầy đủ SGN - DAD, hai chiều**: từ máy bay nguội tại bến tới tắt máy ở bến đến, gồm kế hoạch bay và nhiên liệu, APU, nổ máy, đẩy lùi, lăn theo vạch xanh, ATC và checklist từng pha. Có chế độ Hướng dẫn và Thực tế.
 - **Sáu bài bay nhanh**: cất cánh, hạ cánh, từ bến đỗ, bay chặng, ngắm Sài Gòn, thử thách đêm mưa. Có huấn luyện viên nhắc từng bước và chấm điểm hạ cánh.
@@ -35,7 +35,9 @@ Mở địa chỉ hiện ra trong cửa sổ lệnh. `npm test` chạy bộ ki�
 | A / D | Bàn đạp, bánh mũi |
 | G, F / V | Càng, thả / thu cánh tà |
 | Space, R | Phanh, đảo chiều lực đẩy |
-| Z, T, I | Autopilot, ga tự động, bắt ILS |
+| Z, T, I | Autopilot, ga tự động, bắt ILS hoặc RNP |
+| Home | Ga tối đa; đang tiếp cận thì là TOGA, bay lại |
+| 9, 0 | Đổi ILS / RNP; vào / thoát vòng chờ |
 | 1 đến 5, C | Góc nhìn |
 | Q, E, Y | Chuyến đầy đủ: gọi ATC, xác nhận checklist, bảng công tắc |
 | Tab | Mở / đóng bản đồ |

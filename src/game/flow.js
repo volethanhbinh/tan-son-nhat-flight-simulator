@@ -1,8 +1,8 @@
 import { Systems } from '../sim/systems.js';
-import { profileAlt } from '../sim/route.js';
 import { runwayAt } from '../world/airports.js';
 import { radio } from './atc.js';
-import { RAD, KT, NM, wrapPi, clamp } from '../sim/units.js';
+import { RNP_MIN, GA_ACCEL } from '../sim/autopilot.js';
+import { RAD, KT, NM, FPM, wrapPi, clamp } from '../sim/units.js';
 
 // Chuyến đầy đủ từ bến tới bến: các pha, checklist, huấn lệnh ATC, đẩy lùi, đường lăn, lỗi quy trình.
 // Thuần logic, chạy được trong Node. Lời hướng dẫn, checklist và báo cáo đều sinh từ bảng PHASES.
@@ -152,13 +152,18 @@ export const PHASES = [
     items: [
       at('f1', 'Cánh tà nấc 1', (f) => f.ac.flapLever >= 1, (f) => (f.d.ias > 228 ? `Autopilot đang giảm tốc. Dưới 228 kt sẽ thả cánh tà. Hiện tại ${Math.round(f.d.ias)} kt.` : `Nhấn ${k('F')} thả cánh tà nấc 1.`)), // prettier-ignore
       at('f2', 'Cánh tà nấc 2', (f) => f.ac.flapLever >= 2, (f) => (f.d.ias > 198 ? `Chờ dưới 198 kt để thả nấc 2. Hiện tại ${Math.round(f.d.ias)} kt.` : `Nhấn ${k('F')} thả cánh tà nấc 2.`)), // prettier-ignore
-      at('loc', 'Bắt trục ILS', (f) => f.ap.mode.lat === 'LOC' || f.ac.onGround, (f) => (f.plan.on || f.ap.mode.armLoc ? 'Autopilot đang ra trục đường băng và sẽ tự bắt ILS.' : `Nhấn ${k('I')} để chờ bắt ILS.`)), // prettier-ignore
+      at('loc', 'Bắt trục đường băng', (f) => f.ap.mode.lat === 'LOC' || f.ac.onGround, (f) => (f.plan.on || f.ap.around || f.ap.mode.armLoc ? `Autopilot đang ra trục đường băng và sẽ tự bắt ${f.appr}.` : `Nhấn ${k('I')} để chờ bắt ${f.appr}.`)), // prettier-ignore
       radioItem('landing', 'Phép hạ cánh', () => call('báo đã vào trục và xin hạ cánh')),
       at('gear', 'Càng: thả', (f) => f.ac.gearDown, () => `Nhấn ${k('G')} thả càng.`),
       at('full', 'Cánh tà: FULL', (f) => f.ac.flapLever === 4, (f) => { const v = f.ac.flapLever < 3 ? 183 : 175; return f.d.ias > v ? `Chờ tốc độ xuống dưới ${v} kt. Hiện tại ${Math.round(f.d.ias)} kt.` : `Nhấn ${k('F')} thả cánh tà nấc ${f.ac.flapLever < 3 ? 3 : 'FULL'}.`; }), // prettier-ignore
       at('armL', 'Cánh cản: chờ sẵn', (f) => f.ac.spoilerArmed, () => `Nhấn ${k('J')} để cánh cản tự bung khi chạm đất.`),
       read('c-ldg', 'Checklist hạ cánh'),
-      at('td', 'Chạm đất', (f) => f.ac.onGround, (f) => (f.ap.engaged ? `Autopilot đang theo tia ILS và sẽ tự hạ cánh. Nhấn ${k('Z')} nếu muốn tự lái.` : `Giữ hai điểm hồng ILS nằm giữa, tốc độ ${Math.round(f.d.vapp)} kt. Còn 30 ft thì kéo ga về 0 và nâng mũi nhẹ.`)), // prettier-ignore
+      at('td', 'Chạm đất', (f) => f.ac.onGround, (f) => {
+        if (f.ap.engaged && f.ap.mode.rnp) return `Autopilot đang bay theo đường RNP và sẽ ngắt ở ${RNP_MIN} ft. Chuẩn bị cầm lái hạ cánh. Chưa thấy ổn thì nhấn ${k('Home')} để bay lại.`;
+        if (f.ap.engaged) return `Autopilot đang theo tia ILS và sẽ tự hạ cánh. Nhấn ${k('Z')} nếu muốn tự lái.`;
+        const go = f.ap.athr ? 'ga tự thu về' : 'kéo ga về 0';
+        return `${f.ap.mode.rnp ? 'Bạn đang cầm lái: nhìn đường băng, đèn PAPI chuẩn là 2 đỏ 2 trắng' : 'Giữ hai điểm hồng ILS nằm giữa'}, tốc độ ${Math.round(f.d.vapp)} kt. Còn 30 ft thì ${go} và nâng mũi nhẹ.`;
+      }),
     ],
     next: (f) => f.landedOnce && f.ac.onGround,
   },
@@ -249,6 +254,10 @@ export class FullFlight {
     this.waitCross = null;
     this.pushing = this.pushed = this.vacated = this.landedOnce = this.high = this.ended = false;
     this.pushS = 0;
+    this.around = false; // đang bay lại, chưa bắt đầu vòng về
+    this.gone = null; // lần bay lại đã xử lý gần nhất
+    this.arounds = 0;
+    this.holds = 0;
     this.fuel0 = this.ac.fuel;
     const p = this.dep.net.pushback(this.dep.stand, this.plan.dep);
     if (!p) throw new Error('Không có đường từ bến ra đường băng ' + this.plan.dep.name);
@@ -260,6 +269,10 @@ export class FullFlight {
   }
   get phase() {
     return PHASES[this.i];
+  }
+  /** Tên kiểu tiếp cận đang chọn. */
+  get appr() {
+    return this.ap.mode.rnp ? 'RNP' : 'ILS';
   }
   kg(v) {
     return (Math.round(v / 10) * 10).toLocaleString('vi-VN') + ' kg';
@@ -337,11 +350,55 @@ export class FullFlight {
       return { n: p, t: `Checklist ${l}/${this.items().length}` + (rest > 60 ? '' : rest > DOCK ? `. Còn ${Math.round(rest)} m tới vạch dừng.` : '. DỪNG.') };
     }
     if (this.pend) return { n: p, t: 'Đang liên lạc với ATC…' };
+    if (this.around) return { n: p, t: this.aroundGuide() };
+    if (this.ap.hold) return { n: p, t: this.holdGuide() };
     const c = this.current();
     if (!c) return { n: p, t: 'Xong pha này.' };
     const t = c.how(this);
     // chỉ làm sáng công tắc khi lời nhắc bảo bấm, không sáng trong lúc chờ
     return { n: p, t, hi: t.includes('<b>') ? c.hi : undefined };
+  }
+
+  // ---------- Bay lại và bay chờ ----------
+  aroundGuide() {
+    const { ac, ap, d } = this,
+      f = ac.flapLever;
+    if (!ap.engaged && ap.toga && d.raFt < 100) return 'Bay lại: ga đã ở TOGA. Nâng mũi khoảng 15 độ theo Flight Director.';
+    if (f === 4) return `Bay lại: nhấn ${k('V')} thu một nấc cánh tà.`;
+    if (ac.gearDown && d.vs > 100 * FPM) return `Đã lên đều. Nhấn ${k('G')} thu càng.`;
+    if (this.canCall('goaround')) return call('báo ATC đang bay lại');
+    if (ap.mode.vert === 'SRS') return `Đang leo theo hướng đường băng. Lên ${GA_ACCEL.toLocaleString('vi-VN')} ft máy bay sẽ tăng tốc, khi đó thu tiếp cánh tà.`;
+    if (f > 1) return d.ias > d.fSpeed ? `Nhấn ${k('V')} thu cánh tà về nấc ${f - 1}.` : `Chờ trên ${Math.ceil(d.fSpeed)} kt để thu tiếp cánh tà. Hiện tại ${Math.round(d.ias)} kt.`;
+    return ap.engaged ? 'Autopilot đang lên độ cao bay lại, sau đó tự vòng về tiếp cận lần nữa.' : `Nhấn ${k('Z')} để autopilot tự vòng về tiếp cận lần nữa.`;
+  }
+  holdGuide() {
+    const h = this.ap.hold;
+    if (this.canCall('hold')) return call('báo ATC xin bay chờ');
+    return `${h.entry ? `Đang bay chờ tại ${this.ap.nav.n}, ${h.laps ? `đã xong ${h.laps} vòng` : 'vòng đầu tiên'}.` : `Đang bay tới điểm chờ ${this.ap.nav.n}.`} Nhấn ${k('0')} khi muốn thoát vòng chờ và bay tiếp.`;
+  }
+  /** Vừa nhấn TOGA khi tiếp cận: phép hạ cánh hết hiệu lực, các mục tiếp cận phải làm lại. */
+  updateAround() {
+    const a = this.ap.around;
+    if (a && a !== this.gone) {
+      this.gone = a;
+      this.around = true;
+      this.arounds++;
+      this.clr.landing = this.clr.goaround = false;
+      if (this.pend?.id === 'landing') this.pend = null;
+      this.events.push({ t: 'around' });
+      this.redoApproach();
+    }
+    if (!this.around) return;
+    const { nav, mode } = this.ap;
+    if (a && !this.ac.onGround && !nav && mode.lat !== 'LOC' && !mode.armLoc) return;
+    this.around = false;
+    this.redoApproach();
+  }
+  /** Bay lại thì mọi mục của pha Tiếp cận phải làm lại, kể cả phép hạ cánh. */
+  redoApproach() {
+    if (this.phase.id !== 'approach') return;
+    for (const i of this.items()) this.done.delete(i.key);
+    this.read.delete('c-ldg');
   }
 
   // ---------- Lỗi ----------
@@ -389,7 +446,7 @@ export class FullFlight {
       b = 400 * NM;
     for (let i = 0; i < 24; i++) {
       const m = (a + b) / 2;
-      if (profileAlt(m, this.plan.join) < this.plan.cruise - 40) a = m;
+      if (this.plan.profile(m) < this.plan.cruise - 40) a = m;
       else b = m;
     }
     return Math.max(0, (this.plan.left || 0) - a);
@@ -425,8 +482,12 @@ export class FullFlight {
         return air && this.high && this.nearTod();
       case 'approach':
         return air && plan.arriving && this.left() < 34 * NM;
+      case 'goaround':
+        return air && this.arounds > 0 && clr.goaround === false;
+      case 'hold':
+        return air && !!this.ap.hold;
       case 'landing':
-        return air && plan.arriving && this.ap.ils?.valid && this.ap.ils.dist < 14 * NM && Math.abs(this.ap.ils.cross) < 1200;
+        return !this.around && air && plan.arriving && this.ap.ils?.valid && this.ap.ils.dist < 14 * NM && Math.abs(this.ap.ils.cross) < 1200;
       case 'taxi-in':
         return this.vacated;
       default:
@@ -435,7 +496,7 @@ export class FullFlight {
   }
   /** Cuộc gọi nên thực hiện lúc này, hoặc null. */
   nextCall() {
-    return ['ifr', 'push', 'taxi', 'cross', 'takeoff', 'landing', 'approach', 'descent', 'cruise', 'departure', 'taxi-in'].find((c) => this.canCall(c)) || null;
+    return ['ifr', 'push', 'taxi', 'cross', 'takeoff', 'goaround', 'hold', 'landing', 'approach', 'descent', 'cruise', 'departure', 'taxi-in'].find((c) => this.canCall(c)) || null;
   }
   ctx() {
     const { plan } = this,
@@ -451,6 +512,9 @@ export class FullFlight {
       via: plan.points.map((p) => p.name),
       cruise: plan.cruise,
       down: plan.join,
+      appr: this.appr,
+      level: Math.round(this.ap.sel.alt / 100) * 100,
+      fix: this.ap.hold && !this.ap.hold.here ? this.ap.nav.n : '',
       squawk: this.squawk,
       wdir: this.wdir,
       wind: this.wind,
@@ -669,7 +733,14 @@ export class FullFlight {
     if (this.high && !clr.descent && d.alt < this.plan.cruise - 700) this.fault('no-descent');
     if (!ac.onGround && d.alt < 9700 && d.ias > 262) this.fault('speed-250');
     if (ac.engines.some((e) => e.running) && !sys.dc) this.fault('power-lost');
-    if (ac.onGround && this.times.takeoff && !this.landedOnce) this.touchdown();
+    this.updateAround();
+    if (this.ap.hold !== this.held) {
+      this.held = this.ap.hold;
+      this.clr.hold = false;
+      if (this.held) this.holds++;
+    }
+    // bánh chạm thoáng qua khi đang bay lại thì chưa phải hạ cánh
+    if (ac.onGround && this.times.takeoff && !this.landedOnce && !this.ap.toga) this.touchdown();
     if (ac.onGround) this.ground();
     this.updateNav(dt);
     this.updateRadio();
@@ -739,6 +810,7 @@ export class FullFlight {
     this.startNav(r, a, () => net.toStand(...this.here(a), st));
   }
   advance() {
+    if (this.around) return;
     for (let guard = 0; guard < 3; guard++) {
       const l = this.items();
       for (const i of l) {
@@ -797,6 +869,8 @@ export class FullFlight {
       used: Math.round(this.fuel0 - this.ac.fuel),
       faults: [...this.faults].sort((a, b) => b.heavy - a.heavy),
       missed: this.missed,
+      arounds: this.arounds,
+      holds: this.holds,
       phase: this.phase.n,
     };
   }

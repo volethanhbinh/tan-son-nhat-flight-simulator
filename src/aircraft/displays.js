@@ -1,3 +1,5 @@
+import { fma, FmaWatch } from '../sim/fma.js';
+import { holdShape } from '../sim/hold.js';
 import { DEG, RAD, KT, FT, FPM, NM, clamp, wrap360, wrapPi } from '../sim/units.js';
 
 // Vẽ các màn hình buồng lái A320 bằng canvas 2D, khung toạ độ 512 x 512.
@@ -33,6 +35,8 @@ const text = (g, s, x, y, col, al = 'left', px) => {
 const pad = (n, k) => String(Math.round(n)).padStart(k, '0');
 
 /** Primary Flight Display. */
+const watch = new FmaWatch();
+
 export function drawPFD(g, ac, ap) {
   const d = ac.d,
     W = 512;
@@ -415,10 +419,20 @@ export function drawPFD(g, ac, ap) {
     g.fillStyle = C.yel;
     g.fillRect(cx - 1.5, 408, 3, 20);
     g.fillRect(354, cy - 1.5, 20, 3);
-    g.strokeStyle = C.mag;
+    // RNP: thang lệch theo khoảng cách (0,3 dặm và 150 ft mỗi thang), không phải theo góc như ILS
+    const rnp = ap.mode.rnp,
+      dl = rnp ? clamp(ils.cross / (0.15 * NM), -2.3, 2.3) : clamp(ils.locDots, -2.3, 2.3),
+      dv = rnp ? clamp((ils.h - ils.gsH) / FT / 75, -2.3, 2.3) : clamp(ils.gsDots, -2.3, 2.3),
+      tint = rnp ? C.green : C.mag;
+    g.strokeStyle = tint;
     g.lineWidth = 2.5;
     const dia = (x, y) => {
       g.beginPath();
+      if (rnp) {
+        g.fillStyle = tint;
+        g.fillRect(x - 3, y - 9, 6, 18); // vạch đặc, để không lẫn với hình thoi của ILS
+        return;
+      }
       g.moveTo(x - 10, y);
       g.lineTo(x, y - 7);
       g.lineTo(x + 10, y);
@@ -426,50 +440,49 @@ export function drawPFD(g, ac, ap) {
       g.closePath();
       g.stroke();
     };
-    dia(cx - clamp(ils.locDots, -2.3, 2.3) * 38, 418);
+    dia(cx - dl * 38, 418);
     if (ils.gsValid) {
       g.save();
-      g.translate(364, cy + clamp(ils.gsDots, -2.3, 2.3) * 38);
+      g.translate(364, cy + dv * 38);
       g.rotate(Math.PI / 2);
       dia(0, 0);
       g.restore();
     }
-    text(g, 'ISG ' + ap.runway.name, 12, 462, C.mag, 'left', 18);
-    text(g, (Math.max(0, ils.dist) / NM).toFixed(1) + ' NM', 12, 484, C.mag, 'left', 18);
+    text(g, (rnp ? 'RNV ' : 'ISG ') + ap.runway.name, 12, 462, tint, 'left', 18);
+    text(g, (Math.max(0, ils.dist) / NM).toFixed(1) + ' NM', 12, 484, tint, 'left', 18);
   }
   // ---------- FMA ----------
-  const m = ap.mode;
+  const f = fma(ac, ap),
+    box = watch.update(f, performance.now() / 1000),
+    ink = { g: C.green, c: C.cyan, w: C.white, a: C.amber },
+    size = (t) => (t.length > 8 ? 13 : t.length > 7 ? 14 : 19),
+    frame = (x, w) => {
+      g.strokeStyle = C.white;
+      g.lineWidth = 2;
+      g.strokeRect(x - w / 2, 6, w, 24);
+    };
   g.strokeStyle = C.grey;
   g.lineWidth = 2;
-  for (const x of [104, 204, 306, 402]) line(g, x, 4, x, 66);
-  const at = ac.alphaFloor
-    ? ['A.FLOOR', C.amber]
-    : !ap.athr
-      ? ac.onGround && ac.lever > 0.9
-        ? ['MAN TOGA', C.white]
-        : ['', C.green]
-      : [m.athr || 'THR', C.green];
-  text(g, at[0], 52, 18, at[1], 'center', 19);
-  const on = ap.engaged || ap.fd;
-  const vert = {
-    ALT: 'ALT',
-    VS: `V/S ${ap.sel.vs >= 0 ? '+' : '-'}${Math.abs(ap.sel.vs)}`,
-    OP: ap.sel.alt > alt ? 'OP CLB' : 'OP DES',
-    CLB: 'CLB',
-    DES: 'DES',
-    GS: ap.flare ? 'FLARE' : 'G/S',
-  }[m.vert];
-  if (on && !ac.onGround) text(g, ap.flare ? 'LAND' : vert, 154, 18, C.green, 'center', vert.length > 7 ? 14 : 19);
-  if (m.armGs) text(g, 'G/S', 154, 42, C.cyan, 'center', 19);
-  if (on && !ac.onGround) text(g, m.lat, 254, 18, C.green, 'center', 19);
-  if (m.armLoc) text(g, 'LOC', 254, 42, C.cyan, 'center', 19);
-  if (m.vert === 'GS') {
-    text(g, 'CAT3', 354, 18, C.white, 'center', 18);
-    text(g, 'DUAL', 354, 40, C.white, 'center', 18);
+  for (const x of [104, 204, 306, 402]) line(g, x, f.both && x === 204 ? 32 : 4, x, 66);
+  for (const [k, x] of [
+    ['thr', 52],
+    ['vert', 154],
+    ['lat', 254],
+    ['app', 354],
+  ]) {
+    const q = f[k];
+    if (q.t) text(g, q.t, x, 18, ink[q.c], 'center', size(q.t));
+    if (q.t2) text(g, q.t2, x, 42, ink[q.c2], 'center', size(q.t2));
+    if (box[k]) frame(x, 96);
   }
-  if (ap.engaged) text(g, 'AP1', 456, 18, C.white, 'center', 19);
+  if (f.both) {
+    text(g, f.both, 204, 18, C.green, 'center', 19);
+    if (box.both) frame(204, 150);
+  }
+  if (f.note) text(g, f.note, 204, 62, C.white, 'center', 16);
+  if (f.sts.t) text(g, f.sts.t, 456, 18, C.white, 'center', 19);
   text(g, '1 FD 2', 456, 38, C.white, 'center', 16);
-  if (ap.athr) text(g, 'A/THR', 456, 57, C.white, 'center', 17);
+  if (f.sts.t2) text(g, f.sts.t2, 456, 57, ink[f.sts.c2], 'center', 17);
   if (ac.alphaProt && !ac.onGround) {
     text(g, 'α PROT', cx, 206, C.amber, 'center', 22);
   }
@@ -547,6 +560,16 @@ export function drawND(g, ac, ap, wind, range = 10) {
     g.beginPath();
     g.arc(c[0], c[1], 7, 0, 7);
     g.stroke();
+    const hold = ap.hold;
+    if (hold) {
+      const pts = holdShape(ap.nav);
+      if (pts.length) line(g, ...pts.flatMap((p) => P(p.x, p.z)));
+      g.save();
+      g.translate(...c);
+      g.rotate(d.psi);
+      text(g, 'HOLD R', 12, -12, C.green, 'left', 15);
+      g.restore();
+    }
   }
   for (const w of site?.points || []) {
     const c = P(w.x, w.z);

@@ -29,13 +29,19 @@ export function cruiseFor(dist, eastbound) {
   return fl * 1000;
 }
 
-/** Độ cao (ft MSL) phải có khi còn cách điểm đón ILS s mét. join: độ cao ở điểm đón. */
-export function profileAlt(s, join) {
+/**
+ * Độ cao (ft MSL) phải có khi còn cách điểm đón ILS s mét. join: độ cao ở điểm đón.
+ * kLow, kHigh: tỉ lệ độ dốc dưới và trên 10.000 ft; nhỏ hơn 1 khi có gió xuôi, vì máy bay đi được xa hơn trong cùng thời gian hạ.
+ */
+export function profileAlt(s, join, kLow = 1, kHigh = 1) {
   const base = Math.max(10000, join),
-    low = join + Math.max(0, s - LEVEL_JOIN) * SLOPE_LOW,
-    over = s - LEVEL_JOIN - (base - join) / SLOPE_LOW - LEVEL_10; // quãng còn ở trên 10.000 ft
-  return over > 0 ? base + over * SLOPE_HIGH : Math.min(low, base);
+    slope = SLOPE_LOW * kLow,
+    level = LEVEL_JOIN / kLow,
+    low = join + Math.max(0, s - level) * slope,
+    over = s - level - (base - join) / slope - LEVEL_10 / kLow; // quãng còn ở trên 10.000 ft
+  return over > 0 ? base + over * SLOPE_HIGH * kHigh : Math.min(low, base);
 }
+const windK = (tas, tail) => clamp(tas / (tas + tail), 0.6, 1);
 
 export class FlightPlan {
   /**
@@ -58,6 +64,18 @@ export class FlightPlan {
     this.spd = true; // tự quản lý tốc độ
     this.down = false; // đã bắt đầu hạ độ cao
     this.arriving = false; // đã chuyển sang đường băng đến
+    this.k = [1, 1]; // tỉ lệ độ dốc hạ theo gió: dưới và trên 10.000 ft
+  }
+  /** Tính lại độ dốc hạ theo gió trên đường từ (x, z) tới điểm đón ILS c. */
+  setWind(wind, x, z, c) {
+    if (Math.hypot(c.x - x, c.z - z) < 8000) return; // sát nơi thì hướng này không còn đại diện cho đường hạ
+    const brg = Math.atan2(c.x - x, -(c.z - z));
+    this.k[0] = windK(145, wind.along(1900, brg));
+    this.k[1] = windK(215, wind.along(7000, brg));
+  }
+  /** Độ cao (ft MSL) phải có khi còn cách điểm đón ILS s mét, theo gió hiện tại. */
+  profile(s) {
+    return profileAlt(s, this.join, ...this.k);
   }
   /** Tính toạ độ các điểm theo gốc hiện hành. */
   place(frame) {
@@ -93,7 +111,7 @@ export function flapSpeed(ac) {
         : f === 2
           ? Math.max(d.fSpeed, d.vapp + 18)
           : f === 1
-            ? Math.max(d.sSpeed, d.vls + 5)
+            ? Math.min(Math.max(d.sSpeed, d.vls + 5), 195) // máy bay nặng: vẫn phải đủ chậm để thả được nấc 2
             : Math.max(d.greenDot, 210),
   );
 }
@@ -109,14 +127,18 @@ export function routeSpeed(ac, s, arriving) {
   return Math.round(Math.min(CLIMB_KT, machToIas(MACH, d.air)));
 }
 
-/** Tốc độ xuống (m/s, âm) để bám hồ sơ hạ độ cao. */
-export function descentRate(ac, s, join) {
+/**
+ * Tốc độ xuống (m/s, âm) để bám hồ sơ hạ độ cao. spd: tốc độ đang giữ (kt).
+ * Nhanh quá thì xuống chậm lại cho hãm bớt, chịu cao hơn hồ sơ.
+ */
+export function descentRate(ac, plan, spd) {
   const d = ac.d,
-    want = profileAlt(s, join),
-    ahead = profileAlt(Math.max(0, s - d.gs * 10), join),
-    path = ((ahead - want) * FT) / 10,
-    err = (want - d.alt) * FT; // âm: đang cao hơn hồ sơ
-  return clamp(path + err * 0.05, -3500 * (FT / 60), 0);
+    s = plan.left,
+    want = plan.profile(s),
+    err = (want - d.alt) * FT, // âm: đang cao hơn hồ sơ
+    ahead = plan.profile(Math.max(0, s - d.gs * 10)),
+    path = ((ahead - want) * FT) / 10;
+  return clamp(path + err * 0.05, -3500 * (FT / 60), 0) * clamp(1 - (d.ias - spd - 4) / 14, 0.25, 1);
 }
 
 /** Bán kính lượn (m) ở góc nghiêng 25 độ. */

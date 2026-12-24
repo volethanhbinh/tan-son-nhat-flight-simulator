@@ -19,6 +19,7 @@ export function warpBlock({ ac, ap, alerts = 0, stick = false, dist = Infinity }
   if (!ap.engaged || !ap.athr) return 'cần bật autopilot (Z) và ga tự động (T)';
   if (dist < NEAR) return 'đang ở gần sân bay';
   if (ap.mode.lat === 'LOC' || ap.mode.vert === 'GS') return 'đang tiếp cận hạ cánh';
+  if (ap.around && ap.mode.lat === 'GA') return 'đang bay lại';
   if (Math.abs(d.phi) > 35 * DEG) return 'máy bay đang nghiêng nhiều';
   if (d.alt < HIGH && d.raFt < LEVEL_AGL) return 'đang bay thấp';
   if (d.alt < HIGH && d.vs > 300 * FPM) return 'đang leo dưới 10.000 ft';

@@ -7,7 +7,7 @@ Mục tiêu: bay từ bến đỗ tới bến đỗ giữa các sân bay Việt 
 | 1 | Nền móng nhiều sân bay, Tân Sơn Nhất giữ nguyên trải nghiệm | Xong |
 | 2 | Thêm Đà Nẵng, chặng SGN-DAD, lộ trình bay, tua nhanh thời gian | Xong |
 | 3 | Quy trình đầy đủ: kế hoạch bay, checklist, nổ máy, đẩy lùi, lăn, cất cánh, bay đường dài, tiếp cận, vào bến, tắt máy, ATC từng chặng | Xong |
-| 4 | Autopilot: bay chờ, go-around, tiếp cận không ILS | Chưa bắt đầu |
+| 4 | Autopilot: quản lý độ cao và tốc độ, FMA, bay chờ, go-around, tiếp cận không ILS | Xong |
 | 5 | Địa hình thật và Nội Bài | Chưa bắt đầu |
 | 6 | Thêm các sân bay còn lại theo đợt | Chưa bắt đầu |
 | 7 | Nhiệm vụ, lịch bay, chấm điểm cả chuyến, sự cố | Chưa bắt đầu |
@@ -42,6 +42,18 @@ Mục tiêu: bay từ bến đỗ tới bến đỗ giữa các sân bay Việt 
 - **ATC** không đọc tần số, SID, STAR vì chưa có nguồn.
 - **Kiểm thử:** `tests/pilot.js` là phi công ảo chỉ làm theo lời nhắc, bay trọn bốn chuyến trong `npm test`; `tests/browser/drive.js` cho phi công ảo bay trong trình duyệt.
 
+### Autopilot (giai đoạn 4)
+
+- **FMA:** `src/sim/fma.js` sinh nội dung một lần, PFD và khung AP ngoài buồng lái cùng vẽ từ đó. Có `CLB`, `ALT CRZ`, `DES`, `OP CLB`, `OP DES`, `ALT*`, `ALT`, `V/S`, `G/S`, `SRS`, `FLARE`, `FINAL APP`; mode vừa đổi có khung trắng 10 giây. Lúc cất cánh FMA giữ như cũ, chưa có `SRS` và `RWY`.
+- **Hạ độ cao:** độ dốc tính cả gió xuôi. Nhanh quá mục tiêu thì hạ thoải lại, chấp nhận cao hơn hồ sơ; cao quá nhiều thì hiện `MORE DRAG`, nhắc mở phanh gió.
+- **Bay chờ** (`src/sim/hold.js`, phím 0 hoặc bản đồ): rẽ phải, chặng 1 phút, trên 14.000 ft là 1,5 phút; tốc độ green dot trong giới hạn ICAO. Phím 0 chờ tại điểm kế tiếp nếu còn dưới 25 dặm, không thì chờ tại chỗ. Cần cao trên 1.500 ft.
+- **Bay lại** (Home, nút TOGA, hoặc đẩy hết ga khi đang tiếp cận): autopilot vẫn bật, giữ hướng đường băng, tăng tốc ở 1.500 ft, lên 3.000 ft rồi tự vòng về đúng kiểu tiếp cận cũ. Không có bay lại sau khi đã hạ cánh hẳn.
+- **Không ILS là RNP bằng GPS** (phím 9, menu hoặc bản đồ): `FINAL APP` tới 400 ft trên mặt sân thì autopilot ngắt, người chơi hạ cánh bằng tay. Đầu băng ghi `ils: false` trong hồ sơ sân bay thì chỉ có RNP. Không làm tiếp cận VOR.
+- **Chưa ổn định thì chỉ cảnh báo** ở 1.000 và 500 ft, có nêu lý do; autopilot không tự bay lại, bỏ qua thì vẫn có thể chạy quá đường băng. Bay tay thì không xét.
+- **Chỉ người chơi** quyết định bay chờ và bay lại; ATC trả lời và cấp phép lại. ATC tự ra lệnh thì để giai đoạn 7.
+- **Vòng vào trục:** autopilot vòng rộng hơn khi còn cao hoặc cắt trục ở góc lớn, và vòng lại nếu vào quá sát. Áp dụng cho cả Tân Sơn Nhất.
+- **Kiểm thử:** `npm test` chạy bản rút gọn của các tổ hợp gió, khối lượng, vị trí. Đặt biến môi trường `FULL=1` để chạy đủ, `SHARD=i/n` để chia phần chạy song song.
+
 ## Việc để lại cho giai đoạn sau
 
 - **Còn lại từ giai đoạn 2**
@@ -56,9 +68,12 @@ Mục tiêu: bay từ bến đỗ tới bến đỗ giữa các sân bay Việt 
   - Trần 3D chỉ có các công tắc dùng trong quy trình; các ô khác (chống băng, điều hòa) là hình.
   - Tay cầm chưa có nút riêng cho ATC, xác nhận và bảng công tắc.
   - Mới thử cảm ứng bằng cỡ màn hình giả lập, chưa thử trên điện thoại thật. Chưa nghe kiểm tra âm thanh APU và nổ máy.
-  - Phi công ảo hạ cánh bằng autopilot; chuyến đầy đủ hạ cánh bằng tay chưa được thử trọn.
-- **Giai đoạn 4**
-  - Vào tiếp cận quá nhanh (khoảng 300 kt ở 8 dặm) thì autopilot vẫn bám ILS xuống và máy bay rơi trước đường băng. Bản đầu tiên cũng vậy.
+- **Còn lại từ giai đoạn 4**
+  - Độ cao bay lại 3.000 ft và vòng chờ chưa xét núi, nhất là ở Đà Nẵng: kiểm lại khi có địa hình (giai đoạn 5).
+  - Chưa có SID, STAR và giới hạn độ cao tại điểm (`ALT CST`) vì chưa có nguồn.
+  - Mô phỏng, không có nguồn: đường RNP, độ cao tối thiểu 400 ft, độ cao bay lại, vị trí và hướng vòng chờ.
+  - Tay cầm chưa có nút cho bay chờ và đổi ILS/RNP; bay lại thì đẩy hết ga.
+  - Cảm ứng mới thử bằng cỡ màn hình giả lập.
 - **Giai đoạn 5**
   - Mặt đất đang phẳng ở y = 0. Vật lý đã hỏi `env.ground(x, z)`, nhưng khói, tâm bóng rộng, độ cao tối thiểu của camera và các lớp vẽ mặt đất vẫn coi là 0.
   - Khi gốc chuyển sang sân bay có độ cao khác (cách 50 km), độ cao so với mặt đất nhảy một bậc bằng chênh lệch độ cao hai sân.

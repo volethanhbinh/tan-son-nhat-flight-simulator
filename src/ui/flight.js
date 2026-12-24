@@ -234,6 +234,8 @@ export class FlightUI {
     if (r.block !== null || r.flight !== null) rows.push(row('Từ lúc rời bến tới lúc vào bến', min(r.block)), row('Thời gian bay', min(r.flight)));
     if (r.tripUsed !== null) rows.push(row('Nhiên liệu chặng: dùng / kế hoạch', `${kg(r.tripUsed)} / ${kg(r.tripPlan)}`));
     rows.push(row('Nhiên liệu còn lại', kg(r.left)));
+    if (r.arounds) rows.push(row('Bay lại (go-around)', `${r.arounds} lần`));
+    if (r.holds) rows.push(row('Bay chờ', `${r.holds} lần`));
     if (landing) {
       rows.push(row('Điểm hạ cánh', `${landing.score}/100${landing.auto ? ' (autopilot)' : ''}`, landing.score < 35 ? 'bad' : 'good'));
       for (const i of landing.items.slice(0, 3)) rows.push(row(i.label, i.val, i.cls));

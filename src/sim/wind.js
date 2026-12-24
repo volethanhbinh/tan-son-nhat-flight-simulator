@@ -17,11 +17,20 @@ export class Wind {
     this.speedKt = speedKt;
     this.turb = turb;
   }
+  /** Tốc độ gió nền (m/s) ở độ cao agl (m), chưa có nhiễu động. */
+  speedAt(agl) {
+    const h = clamp(agl, 2, 12000);
+    const shear = h < 300 ? Math.pow(h / 10, 0.14) : Math.pow(30, 0.14) * (1 + (h - 300) / 6000);
+    return this.speedKt * KT * shear;
+  }
+  /** Gió nền dọc theo hướng course (rad), m/s; dương là gió xuôi. */
+  along(agl, course) {
+    return -Math.cos(this.dirDeg * DEG - course) * this.speedAt(agl);
+  }
   /** agl: mét trên mặt đất. Trả về vector gió (m/s, chiều thổi TỚI) trong hệ thế giới. */
   update(dt, agl, tas) {
     const h = clamp(agl, 2, 12000);
-    const shear = h < 300 ? Math.pow(h / 10, 0.14) : Math.pow(30, 0.14) * (1 + (h - 300) / 6000);
-    const sp = this.speedKt * KT * shear;
+    const sp = this.speedAt(agl);
     const to = (this.dirDeg + 180) * DEG;
     this.vec.set(Math.sin(to) * sp, 0, -Math.cos(to) * sp);
     const L = clamp(h, 60, 500);

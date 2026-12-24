@@ -14,6 +14,12 @@ export const TAXI_FUEL = 200,
 
 export const burnFor = (dist, block = REF_FUEL) => (FIXED + (dist / NM) * PER_NM) * (1 + ((block - REF_FUEL) / 1000) * PER_TONNE);
 
+/** Số phút còn bay chờ được trước khi phải rời đi, chừa lại reserve kg. */
+export function holdMinutes(ac, reserve) {
+  const ff = ac.engines[0].ff + ac.engines[1].ff;
+  return Math.max(0, (ac.fuel - reserve) / Math.max(ff, 0.1) / 60);
+}
+
 /** Quãng đường thật sự phải bay (m), gồm cả vòng vào trục đường băng đến. */
 export function trackDist(plan) {
   const c = ilsPoint(plan.arr),
@@ -22,7 +28,7 @@ export function trackDist(plan) {
   const brg = Math.atan2(c.x - a.x, -(c.z - a.z));
   if (Math.abs(wrapPi(brg - plan.arr.course)) > 60 * DEG) {
     const right = (a.x - plan.arr.thr.x) * plan.arr.right.x + (a.z - plan.arr.thr.z) * plan.arr.right.z;
-    pts.push(ilsPoint(plan.arr, 11, Math.sign(right || 1) * 3.5 * NM));
+    pts.push(ilsPoint(plan.arr, 13.5, Math.sign(right || 1) * 3.5 * NM));
   }
   pts.push(c, plan.arr.thr);
   let s = 0;

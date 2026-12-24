@@ -102,6 +102,7 @@ export function radio(id, c) {
     rw = `runway ${spell(c.rwy)}`,
     rwA = `runway ${spell(c.arrRwy)}`,
     via = c.via.length ? say(` via ${c.via.map(ascii).join(', ')}`, ` qua ${list(c.via)}`) : say(' direct', ' bay thẳng'),
+    app = c.appr === 'RNP' ? say('R N P', 'RNP') : say('ILS', 'ILS'),
     route = (t) => (t.length ? say(` via ${twy(t)}`, ` theo ${list(t)}`) : say('', ''));
   switch (id) {
     case 'ifr':
@@ -156,22 +157,39 @@ export function radio(id, c) {
       return msg(
         say('Control', 'Kiểm soát đường dài'),
         say('request descent', 'xin giảm độ cao'),
-        say(`descend to ${dn.en}, expect ILS approach ${rwA}`, `giảm xuống ${dn.vi}, chuẩn bị tiếp cận ILS đường băng ${c.arrRwy}`),
+        say(`descend to ${dn.en}, expect ${app.en} approach ${rwA}`, `giảm xuống ${dn.vi}, chuẩn bị tiếp cận ${app.vi} đường băng ${c.arrRwy}`),
         say(`descend to ${dn.en}`, `giảm xuống ${dn.vi}`),
       );
     case 'approach':
       return msg(
         say(`${arr} Approach`, `${c.arr.name} Tiếp cận`),
         say('inbound for landing', 'xin vào hạ cánh'),
-        say(`cleared ILS approach ${rwA}`, `được phép tiếp cận ILS đường băng ${c.arrRwy}`),
+        say(`cleared ${app.en} approach ${rwA}`, `được phép tiếp cận ${app.vi} đường băng ${c.arrRwy}`),
       );
     case 'landing':
       return msg(
         say(`${arr} Tower`, `${c.arr.name} Đài`),
-        say(`established ILS ${rwA}`, `đã vào trục ILS đường băng ${c.arrRwy}`),
+        say(`established ${app.en} ${rwA}`, `đã vào trục ${app.vi} đường băng ${c.arrRwy}`),
         say(`${wEn}, ${rwA}, cleared to land`, `${wVi}, đường băng ${c.arrRwy}, được phép hạ cánh`),
         say(`cleared to land ${rwA}`, `được phép hạ cánh đường băng ${c.arrRwy}`),
       );
+    case 'goaround': {
+      const l = sayLevel(c.level);
+      return msg(
+        say(`${arr} Tower`, `${c.arr.name} Đài`),
+        say('going around', 'đang bay lại'),
+        say(`roger, runway heading, climb ${l.en}, cleared ${app.en} approach ${rwA}, report established`, `nghe rõ, giữ hướng đường băng, lấy ${l.vi}, được phép tiếp cận lại ${app.vi} đường băng ${c.arrRwy}, vào trục thì báo`), // prettier-ignore
+        say(`runway heading, climb ${l.en}`, `giữ hướng đường băng, lấy ${l.vi}`),
+      );
+    }
+    case 'hold': {
+      const at = c.fix ? say(` at ${ascii(c.fix)}`, ` tại ${c.fix}`) : say(' at present position', ' tại vị trí hiện tại');
+      return msg(
+        say('Control', 'Kiểm soát'),
+        say(`request to hold${at.en}`, `xin bay chờ${at.vi}`),
+        say(`hold${at.en}, right turns, report leaving the hold`, `được phép bay chờ${at.vi}, vòng phải, rời vòng chờ thì báo`),
+      );
+    }
     case 'taxi-in': {
       const r = route(c.taxi),
         st = c.stand ? say(`stand ${spell(c.stand)}`, `bến ${c.stand}`) : say('the terminal', 'nhà ga'),

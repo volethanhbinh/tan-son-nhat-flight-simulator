@@ -6,7 +6,7 @@ Trạng thái và các quyết định đã chốt: [docs/ROADMAP.md](docs/ROADM
 ## Lệnh
 
 - `npm run dev`: chạy game. `?airport=ZZZZ` mở sân bay giả để thử (chỉ ở bản dev).
-- `npm test`: chạy mọi test, phải đạt sau từng bước sửa.
+- `npm test`: chạy mọi test, phải đạt sau từng bước sửa. Biến môi trường `FULL=1` chạy đủ tổ hợp gió, khối lượng, vị trí; `SHARD=0/4` chia phần để chạy song song.
 - `npm run build`, `npm run preview`: bản phát hành.
 - `npm run data:country`: tải lại ảnh nền cả nước (`public/data/VN/sat.jpg`).
 - `npm run data:fetch -- VVTS`, `npm run data:build -- VVTS`: tải và đóng gói cảnh của một sân bay. Không cần cho việc sửa code.

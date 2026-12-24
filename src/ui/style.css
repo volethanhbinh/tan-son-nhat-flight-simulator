@@ -113,6 +113,11 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 18px; background: v
 .aprow button { flex: 1; padding: 8px 10px; font: 700 12px var(--num); }
 .aprow button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .aprow button.arm { border-color: #22d9f0; color: #22d9f0; }
+#fma { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px 5px; min-height: 19px; font: 700 11px var(--num); color: #35e06f; text-align: center; }
+#fma b { padding: 2px 0; border: 1px solid transparent; white-space: nowrap; } #fma b.new { border-color: #fff; } #fma b.wide { grid-column: span 2; } #fma b.w { color: #fff; } #fma b.a { color: #ffb02e; } #fma b:empty { visibility: hidden; } #fma b[hidden] { display: none; }
+#fmaNote { grid-column: 1 / -1; color: #fff; font-style: normal; } #fmaNote:empty { display: none; }
+.aprow + .aprow button { padding: 8px 4px; font-size: 11px; white-space: nowrap; }
+#cellIls u#ilsKind { text-decoration: none; }
 .apsel { display: grid; grid-template-columns: 34px 28px 62px 28px; align-items: center; gap: 4px; }
 .apsel span { color: var(--dim); font-size: 12px; } .apsel b { text-align: center; font: 700 15px var(--num); color: #ffc04a; } .apsel button { padding: 5px 0; font-size: 15px; }
 body[data-view="cockpit"]:not([data-hud="full"], [data-touch]) :is(#strip, #apbox, #sys) { display: none; }
@@ -137,7 +142,7 @@ body[data-view="cockpit"]:not([data-hud="full"]) #mini, body[data-hud="off"] #mi
 #mapCard, .map-ap { background: rgba(11, 22, 37, 0.9); border-radius: 4px; padding: 12px; }
 #mapCard > b, #mapCard > span { display: block; } #mapCard > b { font-size: 16px; } #mapCard > span { color: var(--dim); font-variant-numeric: tabular-nums; }
 #mapHint { margin: 6px 0 0; } #mapHint:empty { display: none; } #mapHint.warn { color: #ffb02e; } #mapCard .pair { margin-top: 10px; }
-.map-ap { display: flex; align-items: center; gap: 6px; padding: 8px 10px; } .map-ap > button { padding: 9px 10px; font: 700 12px var(--num); } .map-ap .apsel { margin-left: auto; }
+.map-ap { display: flex; align-items: center; gap: 6px; padding: 8px 10px; } .map-ap > button { padding: 9px 8px; font: 700 11.5px var(--num); white-space: nowrap; } .map-ap .apsel { margin-left: auto; }
 .map-credit { position: absolute; right: 10px; bottom: 5px; font-size: 10px; color: #dfe6ee; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 body[data-touch] #map { inset: 0; border: 0; border-radius: 0; z-index: 3; } body[data-touch] :is(#alerts, #caption) { z-index: 4; } body[data-touch] #hCam span { display: none; }
 .map-top b { white-space: nowrap; }
@@ -205,13 +210,14 @@ body[data-touch] .rp-info b { font-size: 14px; min-width: 180px; } body[data-tou
 .stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgba(243, 245, 247, 0.75); }
 .tthr { pointer-events: auto; position: absolute; right: 16px; bottom: 34px; width: 46px; height: min(150px, 40vh); background: rgba(11, 22, 37, 0.5); border: 2px solid var(--line); border-radius: 4px; touch-action: none; }
 .tthr i { position: absolute; left: -5px; right: -5px; height: 26px; margin-bottom: -13px; background: rgba(243, 245, 247, 0.85); border-radius: 3px; } .tthr span { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; font: 700 11px var(--num); }
-.tbtns { position: absolute; right: 80px; bottom: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .tbtns button { padding: 13px 10px; background: var(--panel); touch-action: none; user-select: none; -webkit-user-select: none; } #tPush { grid-column: 1 / -1; grid-row: 1; background: var(--sun); color: #1b1303; }
+.tbtns { position: absolute; right: 80px; bottom: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .tbtns button { padding: 13px 10px; background: var(--panel); touch-action: none; user-select: none; -webkit-user-select: none; } :is(#tPush, #tToga) { grid-column: 1 / -1; grid-row: 1; background: var(--sun); color: #1b1303; }
 body[data-touch] #sys .thr, body[data-touch] #apbox .apsel, body[data-touch] #hSound, body[data-touch] #hHelp, body[data-touch] #cellRa, body[data-touch] #sys li:nth-child(3), body[data-touch] #sys li:nth-child(n + 5) { display: none; }
 body[data-touch] .topbar { top: 8px; right: 8px; } body[data-touch] .topbar button { padding: 9px 10px; max-width: 150px; overflow: hidden; white-space: nowrap; }
 body[data-touch] #apbox { left: 8px; top: 8px; bottom: auto; padding: 0; background: none; } body[data-touch] .aprow { margin: 0; gap: 4px; } body[data-touch] .aprow button { padding: 10px 8px; background-color: var(--panel); } body[data-touch] .aprow button.on { background-color: var(--go); }
+body[data-touch] .aprow + .aprow { display: none; } body[data-touch] #apbox { gap: 3px; width: 144px; } body[data-touch] .aprow button { min-width: 0; padding: 10px 3px; font-size: 11.5px; } body[data-touch] #fma { order: 1; gap: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 9.5px; background: var(--panel); border-radius: 3px; } body[data-touch] #fma b { overflow: hidden; }
 body[data-touch] #strip { bottom: auto; top: 8px; left: 50%; } body[data-touch] .cell { min-width: 0; padding: 3px 8px 4px; white-space: nowrap; } body[data-touch] .cell b { font-size: 16px; } body[data-touch] .cell > span { font-size: 10px; } body[data-touch] .cell i { display: none; } body[data-touch] .ils { height: 20px; width: 62px; margin: 0; }
 body[data-touch] #sys { right: 8px; top: 52px; bottom: auto; padding: 5px; } body[data-touch] #sys li b { min-width: 52px; font-size: 11.5px; padding-left: 4px; } body[data-touch] #sys li button { padding: 8px; }
-body[data-touch] #coach { top: 52px; width: min(255px, 40vw); padding: 6px 10px 8px; } body[data-touch] #coachText { font-size: 12.5px; line-height: 1.4; } body[data-touch] #coachText kbd { font: 700 11px var(--ui); }
+body[data-touch] #coach { top: 72px; width: min(255px, 40vw); padding: 6px 10px 8px; } body[data-touch] #coachText { font-size: 12.5px; line-height: 1.4; } body[data-touch] #coachText kbd { font: 700 11px var(--ui); }
 body[data-touch] #caption { bottom: 14px; font-size: 12.5px; max-width: 30vw; } body[data-touch] #alerts { font-size: 15px; top: 40%; }
 @media (orientation: landscape) and (max-width: 820px) { body[data-touch] #strip { left: 154px; transform: none; } }
 @media (orientation: portrait) { body[data-touch] #strip { top: 54px; } body[data-touch] #sys { top: 106px; } body[data-touch] #coach { top: 106px; width: 52vw; } body[data-touch] #flow { left: 8px; right: 8px; top: 222px; width: auto; } body[data-touch] #apbox { top: auto; bottom: 170px; } body[data-touch] #cellIls { display: none; } body[data-touch] .tbtns { bottom: 200px; right: 12px; } body[data-touch] #caption { bottom: 260px; max-width: 80vw; } }

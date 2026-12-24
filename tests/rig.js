@@ -61,8 +61,8 @@ export function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, mode = 'guide', 
       const m = f.press(id);
       if (m) notes.push(m);
     },
-    set: ({ yaw, pitch, brake, rev, lever }) => {
-      Object.assign(ac.input, { yaw, pitch, brake });
+    set: ({ yaw, pitch, roll = 0, brake, rev, lever }) => {
+      Object.assign(ac.input, { yaw, pitch, roll, brake });
       ac.revLever = rev && ac.onGround && ac.lever < 0.06 ? 1 : 0;
       if (lever !== null) ac.lever = lever;
     },
@@ -84,8 +84,8 @@ export function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, mode = 'guide', 
   return { airports, from, to, ac, ap, plan, f, fp, key, io, run, notes, evs };
 }
 
-/** Bay trọn một chuyến, phi công ảo chỉ làm theo lời nhắc, rồi kiểm báo cáo. */
-export function flyFull(o) {
+/** Bay trọn một chuyến, phi công ảo chỉ làm theo lời nhắc, rồi kiểm báo cáo. each(r): việc người chơi tự chủ động. */
+export function flyFull(o, each) {
   const r = rig(o),
     { f, ac, fp } = r,
     p = new Pilot(f, r.io);
@@ -95,6 +95,7 @@ export function flyFull(o) {
   r.run(
     9000,
     () => {
+      each?.(r);
       if (f.phase.id !== ph) {
         ph = f.phase.id;
         if (process.env.LOG) console.log(f.t.toFixed(0), ph, 'alt', Math.round(f.d.alt), 'fuel', Math.round(ac.fuel));
@@ -116,6 +117,7 @@ export function flyFull(o) {
   assert.deepEqual(rep.faults.map((q) => q.n), [], 'làm theo lời nhắc thì không được có lỗi');
   assert.deepEqual(rep.missed, []);
   assert.ok(!ac.engines.some((e) => e.running));
+  if (each) return { ...r, rep }; // bay chờ, bay lại thì tốn hơn kế hoạch
   assert.ok(Math.abs(rep.tripUsed / fp.trip - 1) < 0.1, `nhiên liệu dùng ${rep.tripUsed}, kế hoạch ${fp.trip}`);
   assert.ok(rep.left > fp.hold + fp.altnFuel - 300, 'còn ' + rep.left);
 }
