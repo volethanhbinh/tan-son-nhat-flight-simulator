@@ -9,7 +9,8 @@ Bay trọn chặng theo lộ trình bằng autopilot, có tua nhanh (phím X). C
 - **Mô hình bay**: 6 bậc tự do, luật điều khiển fly-by-wire (tự giữ quỹ đạo, chống thất tốc, giới hạn nghiêng), động cơ tăng tốc có trễ, hiệu ứng mặt đất, giảm xóc càng, phanh, đảo chiều lực đẩy, gió và nhiễu động.
 - **Autopilot**: giữ tốc độ, hướng, độ cao, V/S, bắt ILS và tự hạ cánh.
 - **Buồng lái 3D**: PFD, ND, ECAM, FCU hoạt động, bấm và lăn chuột trực tiếp lên núm.
-- **Năm bài bay**: cất cánh, hạ cánh, từ bến đỗ, ngắm Sài Gòn, thử thách đêm mưa. Có huấn luyện viên nhắc từng bước và chấm điểm hạ cánh.
+- **Chuyến đầy đủ SGN - DAD, hai chiều**: từ máy bay nguội tại bến tới tắt máy ở bến đến, gồm kế hoạch bay và nhiên liệu, APU, nổ máy, đẩy lùi, lăn theo vạch xanh, ATC và checklist từng pha. Có chế độ Hướng dẫn và Thực tế.
+- **Sáu bài bay nhanh**: cất cánh, hạ cánh, từ bến đỗ, bay chặng, ngắm Sài Gòn, thử thách đêm mưa. Có huấn luyện viên nhắc từng bước và chấm điểm hạ cánh.
 - **Xem lại hạ cánh**: phát lại từ 20 giây trước đến 14 giây sau khi chạm đất với nhiều góc máy, quay chậm, tua, và ảnh khoe điểm để tải về hoặc chia sẻ.
 - **Bản đồ**: mini map ở góc màn hình; mở lớn bằng `Tab` để kéo, phóng to, chọn điểm đến cho autopilot tự bay tới hoặc ra điểm đón ILS.
 - Giờ trong ngày, bốn kiểu thời tiết, mây thể tích, gió tùy chỉnh. Chơi được bằng bàn phím, chuột, tay cầm, cảm ứng.
@@ -36,6 +37,7 @@ Mở địa chỉ hiện ra trong cửa sổ lệnh. `npm test` chạy bộ ki�
 | Space, R | Phanh, đảo chiều lực đẩy |
 | Z, T, I | Autopilot, ga tự động, bắt ILS |
 | 1 đến 5, C | Góc nhìn |
+| Q, E, Y | Chuyến đầy đủ: gọi ATC, xác nhận checklist, bảng công tắc |
 | Tab | Mở / đóng bản đồ |
 | Esc | Tạm dừng |
 

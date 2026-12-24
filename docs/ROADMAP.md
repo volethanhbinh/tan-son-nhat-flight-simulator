@@ -6,7 +6,7 @@ Mục tiêu: bay từ bến đỗ tới bến đỗ giữa các sân bay Việt 
 |---|---|---|
 | 1 | Nền móng nhiều sân bay, Tân Sơn Nhất giữ nguyên trải nghiệm | Xong |
 | 2 | Thêm Đà Nẵng, chặng SGN-DAD, lộ trình bay, tua nhanh thời gian | Xong |
-| 3 | Quy trình đầy đủ: kế hoạch bay, checklist, nổ máy, đẩy lùi, lăn, cất cánh, bay đường dài, tiếp cận, vào bến, tắt máy, ATC từng chặng | Chưa bắt đầu |
+| 3 | Quy trình đầy đủ: kế hoạch bay, checklist, nổ máy, đẩy lùi, lăn, cất cánh, bay đường dài, tiếp cận, vào bến, tắt máy, ATC từng chặng | Xong |
 | 4 | Autopilot: bay chờ, go-around, tiếp cận không ILS | Chưa bắt đầu |
 | 5 | Địa hình thật và Nội Bài | Chưa bắt đầu |
 | 6 | Thêm các sân bay còn lại theo đợt | Chưa bắt đầu |
@@ -29,6 +29,19 @@ Mục tiêu: bay từ bến đỗ tới bến đỗ giữa các sân bay Việt 
 - **Biển:** sân bay ven biển có thêm vùng `coast` trong `tools/areas.json`; mặt biển dựng từ đường bờ biển OSM, vì ảnh vệ tinh của vịnh có màu giống cỏ.
 - **Mặt trời** tính theo vị trí máy bay, vẫn dùng giờ Việt Nam. Tân Sơn Nhất cho ra đúng số cũ.
 
+### Chuyến đầy đủ (giai đoạn 3)
+
+- **Bài bay riêng:** "Chuyến đầy đủ" là một bài mới, sáu bài cũ giữ nguyên. Có 11 pha, từ máy bay nguội tại bến tới tắt máy ở bến đến. Các pha, checklist, lời nhắc và báo cáo cùng sinh từ một bảng trong `src/game/flow.js`.
+- **Hướng dẫn và Thực tế:** Hướng dẫn nhắc từng bước và làm sáng nút cần bấm. Thực tế chỉ có checklist, phải tự gọi và nhắc lại huấn lệnh; vạch xanh vẫn còn, ở bến có báo khoảng cách dừng.
+- **Lỗi quy trình ở Thực tế:** lỗi thường thì cho làm và ghi vào báo cáo; vào đường băng hoặc cất cánh khi chưa được phép thì dừng chuyến. Chưa chấm điểm quy trình, để giai đoạn 7.
+- **Không có tự lăn:** người chơi luôn tự lái theo vạch xanh. Đẩy lùi thì xe đẩy tự lái.
+- **Hệ thống máy bay** (`src/sim/systems.js`) chỉ gắn vào chuyến đầy đủ qua `ac.sys`; không có nó thì vật lý chạy đúng như cũ. APU và nổ máy được rút ngắn còn khoảng 20 và 30 giây.
+- **Công tắc:** bảng 2D (phím Y) và trần buồng lái 3D cùng gửi một lệnh. Trần mới hiện ở mọi bài bay, thay cho ảnh trang trí cũ.
+- **Nhiên liệu:** lăn, chặng, 5% dự phòng, sân dự bị, 30 phút chờ. Mức tiêu thụ lấy từ chính mô phỏng. Sân dự bị là sân gần nhất có trong game, hiện chính là sân đi.
+- **Đường lăn** (`src/world/taxi.js`) dựng từ OSM, nối đầu hở dưới 12 m. Bến đến là bến nhà của sân bay vì chỗ đó luôn trống.
+- **ATC** không đọc tần số, SID, STAR vì chưa có nguồn.
+- **Kiểm thử:** `tests/pilot.js` là phi công ảo chỉ làm theo lời nhắc, bay trọn bốn chuyến trong `npm test`; `tests/browser/drive.js` cho phi công ảo bay trong trình duyệt.
+
 ## Việc để lại cho giai đoạn sau
 
 - **Còn lại từ giai đoạn 2**
@@ -37,6 +50,13 @@ Mục tiêu: bay từ bến đỗ tới bến đỗ giữa các sân bay Việt 
   - Từ trên 20.000 ft mặt đất khá nhòa và ngả xanh: ảnh nền chỉ khoảng 490 m mỗi điểm ảnh, và sương dùng chung công thức với Tân Sơn Nhất.
   - Đà Nẵng: ngưỡng dời để bằng 0 vì OSM và OurAirports lệch nhau 150 đến 300 m; độ cao sân 10 m theo OurAirports, có nơi dẫn AIP ghi 9 m. Chưa có đài chỉ huy vì OSM không có vị trí. ILS, đèn, chiều cao nhà ga là mô phỏng.
   - Từ 20 dặm cuối tới lúc dừng trên đường băng luôn chạy x1, mất khoảng 6,5 phút. Leo dưới 10.000 ft cũng chưa tua được, khoảng 5 phút.
+- **Còn lại từ giai đoạn 3**
+  - Mô phỏng, không có nguồn: điểm chờ mà OSM không ghi (đặt cách tim băng 90 m), đường đẩy lùi, mã squawk, lời thoại ATC. Dải hở trước nhà ga T2 trong OSM được coi là mặt cứng.
+  - Chưa có đèn dẫn đỗ, người đánh tín hiệu, xe nạp nhiên liệu, cửa và ống lồng chuyển động.
+  - Trần 3D chỉ có các công tắc dùng trong quy trình; các ô khác (chống băng, điều hòa) là hình.
+  - Tay cầm chưa có nút riêng cho ATC, xác nhận và bảng công tắc.
+  - Mới thử cảm ứng bằng cỡ màn hình giả lập, chưa thử trên điện thoại thật. Chưa nghe kiểm tra âm thanh APU và nổ máy.
+  - Phi công ảo hạ cánh bằng autopilot; chuyến đầy đủ hạ cánh bằng tay chưa được thử trọn.
 - **Giai đoạn 4**
   - Vào tiếp cận quá nhanh (khoảng 300 kt ở 8 dặm) thì autopilot vẫn bám ILS xuống và máy bay rơi trước đường băng. Bản đầu tiên cũng vậy.
 - **Giai đoạn 5**

@@ -72,7 +72,8 @@
       "PAPI và đèn tiếp cận",
       "Bề rộng đường băng 46 m",
       "Vị trí LANHI, SAPEN và đài VOR TSN (không có nguồn kèm theo)",
-      "Chiều cao và biển tên nhà ga"
+      "Chiều cao và biển tên nhà ga",
+      "Điểm chờ đường băng nơi OpenStreetMap không ghi (đặt cách tim băng 90 m) và đường đẩy lùi"
     ]
   },
   {
@@ -127,7 +128,8 @@
       "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
       "PAPI và đèn tiếp cận",
       "Ngưỡng dời để bằng 0: OpenStreetMap và OurAirports lệch nhau 150 đến 300 m ở băng 17L/35R, chưa xác nhận",
-      "Chiều cao và biển tên nhà ga"
+      "Chiều cao và biển tên nhà ga",
+      "Điểm chờ đường băng nơi OpenStreetMap không ghi (đặt cách tim băng 90 m) và đường đẩy lùi"
     ]
   }
 ]

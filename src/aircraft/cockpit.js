@@ -6,7 +6,8 @@ import { canvas, canvasTex } from '../gfx/textures.js';
 import { rng } from '../gfx/noise.js';
 import { fusProfile } from './a320.js';
 import { WINDOWS } from './livery.js';
-import { drawPFD, drawND, drawEWD, drawSD, drawFCU } from './displays.js';
+import { overheadPanel, enginePanel } from './panels.js';
+import { drawPFD, drawND, drawEWD, drawSD, drawSys, drawFCU } from './displays.js';
 
 const Z = (s) => s - CG_FROM_NOSE,
   Y = (y) => y + AXIS_Y;
@@ -55,6 +56,7 @@ export class Cockpit {
     this.sun.target.position.set(0, Y(0.9), Z(3));
     this.labels = [];
     this.screens = [];
+    this.panels = [];
     this.screenScale = 1;
     this.build();
   }
@@ -147,6 +149,11 @@ export class Cockpit {
     o.position.set(x, Y(y), Z(s));
     o.rotation.x = rx;
     return o;
+  }
+  /** Tấm có nhiều công tắc: bấm trúng đâu tra theo toạ độ ảnh (SwitchPanel.at). */
+  addPanel(mesh, p) {
+    mesh.userData.panel = p;
+    this.panels.push(mesh);
   }
   hit(mesh, name, act) {
     mesh.userData.hit = { name, act };
@@ -401,7 +408,7 @@ export class Cockpit {
     du(0.7, 0.045, 0.196, pfd, 0, A);
     du(0.462, 0.045, 0.196, nd, 0, B);
     du(0, 0.115, 0.178, (q, s) => drawEWD(q, s.ac, s.msgs), 0.13);
-    du(0, -0.112, 0.178, (q, s) => drawSD(q, s.ac), 0.18);
+    du(0, -0.112, 0.178, (q, s) => drawSys(q, s.ac) || drawSD(q, s.ac), 0.18);
     this.tex = { pfd: A, nd: B };
     // đồng hồ dự phòng
     const isis = this.add(new THREE.BoxGeometry(0.11, 0.11, 0.02), M.dark, { parent: pn, cast: false });
@@ -690,6 +697,12 @@ export class Cockpit {
     top.rotation.x = -Math.PI / 2;
     top.position.set(0, Y(0.1165), Z(3.42));
     this.pedTop = top.material;
+    const ep = enginePanel(),
+      eo = this.add(new THREE.PlaneGeometry(0.166, 0.19), ep.mat, { cast: false });
+    eo.rotation.x = -Math.PI / 2;
+    eo.position.set(0, Y(0.1185), Z(3.672));
+    this.engMat = ep.mat;
+    this.addPanel(eo, ep);
     // MCDU
     let mcdu = null;
     for (const x of [-0.135, 0.135]) {
@@ -789,85 +802,13 @@ export class Cockpit {
   }
 
   overhead() {
-    const [c, g] = canvas(1024, 1024),
-      r = rng(21),
-      T = [
-        'ADIRS',
-        'FLT CTL',
-        'EVAC',
-        'ELEC',
-        'HYD',
-        'FUEL',
-        'FIRE',
-        'AIR COND',
-        'ANTI ICE',
-        'CABIN PRESS',
-        'EXT LT',
-        'APU',
-        'INT LT',
-        'SIGNS',
-        'CALLS',
-        'WIPER',
-      ];
-    g.fillStyle = '#8496a5';
-    g.fillRect(0, 0, 1024, 1024);
-    const [ec, eg] = canvas(1024, 1024);
-    eg.fillStyle = '#000';
-    eg.fillRect(0, 0, 1024, 1024);
-    let i = 0;
-    for (let y = 0; y < 8; y++)
-      for (let x = 0; x < 3; x++) {
-        const X = 14 + x * 336,
-          Yy = 14 + y * 126,
-          w = 322,
-          h = 116;
-        g.strokeStyle = '#2d373e';
-        g.lineWidth = 3;
-        g.strokeRect(X, Yy, w, h);
-        for (const q of [g, eg]) {
-          q.fillStyle = '#e8ecee';
-          q.font = 'bold 17px Arial';
-          q.textAlign = 'center';
-          q.fillText(T[(i++ >> 1) & 15], X + w / 2, Yy + 19);
-        }
-        const n = 5 + Math.floor(r() * 3);
-        for (let k = 0; k < n; k++) {
-          const bx = X + 18 + (k * (w - 24)) / n;
-          if (r() < 0.65) {
-            g.fillStyle = '#15191c';
-            g.fillRect(bx, Yy + 36, 32, 32);
-            if (r() < 0.1) {
-              const col = r() < 0.5 ? '#39a7ff' : '#2cf06a';
-              g.fillStyle = col;
-              g.fillRect(bx + 4, Yy + 54, 24, 8);
-              eg.fillStyle = col;
-              eg.fillRect(bx + 4, Yy + 54, 24, 8);
-            }
-          } else {
-            g.fillStyle = '#14181b';
-            g.beginPath();
-            g.arc(bx + 16, Yy + 54, 16, 0, 7);
-            g.fill();
-            g.fillStyle = '#d7dcdf';
-            g.fillRect(bx + 14, Yy + 38, 4, 18);
-          }
-          for (const q of [g, eg]) {
-            q.fillStyle = '#c4cbd0';
-            q.fillRect(bx, Yy + 84, 30, 4);
-          }
-        }
-      }
-    this.ohMat = new THREE.MeshStandardMaterial({
-      map: canvasTex(c),
-      emissive: 0xffffff,
-      emissiveMap: canvasTex(ec),
-      emissiveIntensity: 0,
-      roughness: 0.7,
-    });
+    const p = overheadPanel();
+    this.ohMat = p.mat;
     const o = this.add(new THREE.PlaneGeometry(0.86, 1.0), this.ohMat, { cast: false });
-    o.position.set(0, Y(1.6), Z(3.55));
-    o.rotation.x = Math.PI / 2 + 0.17;
-    this.box(0.92, 0.05, 1.06, 0, 1.635, 3.55, this.m.panel, 0.17);
+    o.position.set(0, Y(1.57), Z(3.61));
+    o.rotation.x = Math.PI / 2 - 0.2; // nghiêng theo vỏ trần để hàng công tắc phía trước không bị che
+    this.addPanel(o, p);
+    this.box(0.92, 0.05, 1.06, 0, 1.605, 3.61, this.m.panel, -0.2);
   }
 
   seats() {
@@ -915,7 +856,12 @@ export class Cockpit {
   /** st: { ac, ap, wind, msgs, ndRange, livery }, lum: hệ số bù phơi sáng cho màn hình */
   update(st, dt, time, lum, night, visible) {
     if (!visible) return;
-    const { ac, ap } = st;
+    const { ac, ap } = st,
+      power = !ac.sys || ac.sys.ac; // mất điện thì màn hình và đèn tối hết
+    for (const o of this.panels) o.userData.panel.draw(st);
+    this.engMat.emissiveIntensity = 0.12 * lum + night * 0.2;
+    this.ohMat.emissiveIntensity = 0.1 * lum + night * 0.22;
+    if (!power) lum = 0;
     for (const l of this.labels) {
       l.draw(st);
       l.mat.color.setScalar(lum * 0.5);
@@ -976,7 +922,6 @@ export class Cockpit {
       s.rotation.x = ip * 0.28;
       s.rotation.z = -ir * 0.32;
     }
-    this.ohMat.emissiveIntensity = 0.1 * lum + night * 0.22;
     this.pedTop.emissiveIntensity = night * 0.05;
     this.flood.intensity = night * 0.1;
   }

@@ -632,6 +632,17 @@ export class FlightMap {
       g.stroke();
       g.globalAlpha = 1;
     }
+    // vạch dẫn lăn của chuyến đầy đủ
+    const taxi = this.g.flow?.nav;
+    if (taxi && m < 45) {
+      const o = taxi.airport.off;
+      g.strokeStyle = COL.nav;
+      g.lineWidth = Math.max(5, 3 * m);
+      g.beginPath();
+      g.lineTo(...taxi.route.at(taxi.s).map((q, i) => q + (i ? o.z : o.x)));
+      taxi.route.pts.forEach((p, i) => taxi.route.cum[i] > taxi.s && g.lineTo(p[0] + o.x, p[1] + o.z));
+      g.stroke();
+    }
     const legs = ap.navPath();
     if (legs.length) {
       g.lineCap = 'round';

@@ -763,6 +763,50 @@ export function drawEWD(g, ac, msgs) {
 }
 
 /** System Display: trang bánh xe / điều khiển bay. */
+/** Trang ECAM APU hoặc nổ máy, chỉ có ở chuyến đầy đủ. Trả về false nếu lúc này nên hiện trang thường. */
+export function drawSys(g, ac) {
+  const s = ac.sys;
+  if (!s || !ac.onGround) return false;
+  const start = s.sw.ign || ac.engines.some((e) => e.starter || e.spool);
+  if (!start && !(s.sw.apu || s.apu > 0) && s.anyRunning(ac)) return false;
+  g.fillStyle = '#05070a';
+  g.fillRect(0, 0, 512, 512);
+  text(g, start ? 'ENGINE' : 'APU', 256, 22, C.white, 'center', 24);
+  g.strokeStyle = C.white;
+  g.lineWidth = 2;
+  line(g, 210, 38, 302, 38);
+  const on = (v, t, f) => [v ? t : f, v ? C.green : C.amber],
+    rows = start
+      ? [
+          ['BLEED', ...on(s.air, '34 PSI', '0 PSI')],
+          ['FUEL PUMPS', ...on(s.sw.pumps, 'ON', 'OFF')],
+          ['MODE', ...on(s.sw.ign, 'IGN/START', 'NORM')],
+        ]
+      : [
+          ['APU GEN', ...on(s.apuReady, '115 V', 'OFF')],
+          ['BLEED', ...on(s.air, '34 PSI', '0 PSI')],
+          ['EXT PWR', ...on(s.sw.ext && s.extAvail, '115 V', 'OFF')],
+          ['BAT', ...on(s.sw.bat, '28 V', 'OFF')],
+        ];
+  rows.forEach(([a, b, c], i) => {
+    text(g, a, 60, 330 + i * 34, C.white, 'left', 20);
+    text(g, b, 452, 330 + i * 34, c, 'right', 21);
+  });
+  if (start)
+    ac.engines.forEach((e, i) => {
+      const x = i ? 372 : 140;
+      gauge(g, x, 150, 66, e.n1, 110, 100, 'N1', C.green);
+      const t = e.running && !e.spool ? ['AVAIL', C.green] : e.starter || e.spool ? ['START', C.cyan] : ['OFF', C.amber];
+      text(g, `ENG ${i + 1}`, x, 236, C.white, 'center', 20);
+      text(g, t[0], x, 264, t[1], 'center', 21);
+    });
+  else {
+    gauge(g, 150, 150, 70, s.apu, 110, 102, 'N', C.green, (v) => String(Math.round(v)));
+    gauge(g, 362, 150, 70, s.apu ? 120 + s.apu * 3.2 : 35, 900, 680, 'EGT', C.green, (v) => String(Math.round(v)));
+    text(g, s.apuReady ? 'AVAIL' : s.apuStart ? 'START' : '', 256, 250, s.apuReady ? C.green : C.cyan, 'center', 26);
+  }
+  return true;
+}
 export function drawSD(g, ac) {
   g.fillStyle = '#05070a';
   g.fillRect(0, 0, 512, 512);

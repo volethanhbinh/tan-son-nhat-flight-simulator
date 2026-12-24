@@ -1,11 +1,12 @@
 import { QUALITY } from '../gfx/pipeline.js';
 import { LIVERIES } from '../aircraft/livery.js';
-import { WEATHER, missionsAt, KEYS, CAMERAS } from '../game/config.js';
+import { WEATHER, MODES, missionsAt, KEYS, CAMERAS } from '../game/config.js';
 import { REPLAY_CAMS, REPLAY_RATES } from '../game/replay.js';
 import { planRoute } from '../world/routes.js';
 import { FPM, NM, clamp } from '../sim/units.js';
 import { landingCard, cardFile } from './share.js';
 import { FlightMap } from './map.js';
+import { FlightUI } from './flight.js';
 
 const $ = (id) => document.getElementById(id);
 /** Tên nút tương ứng trên màn hình cảm ứng. */
@@ -34,6 +35,10 @@ const TOUCH_NAMES = {
   Tab: 'Bản đồ',
   U: 'Đẩy lùi',
   X: 'Tua',
+  J: 'Cánh cản',
+  Q: 'Gọi ATC',
+  E: 'Xác nhận',
+  Y: 'Công tắc',
 };
 const pad = (n, k) => String(Math.round(n)).padStart(k, '0');
 
@@ -52,6 +57,7 @@ export class UI {
     this.buildReplay();
     this.buildTouch();
     this.map = new FlightMap(game, this);
+    this.flight = new FlightUI(game, this);
   }
   set(id, v) {
     if (this.cache.get(id) === v) return;
@@ -146,6 +152,15 @@ export class UI {
       Object.entries(LIVERIES).map(([k, l]) => [k, l.label || l.name]),
       () => o.livery,
       (v) => g.setLivery(v),
+    );
+    this.seg(
+      'optMode',
+      Object.entries(MODES),
+      () => o.mode,
+      (v) => {
+        o.mode = v;
+        g.save();
+      },
     );
     this.seg(
       'optWeather',
@@ -248,7 +263,8 @@ export class UI {
     const o = this.g.opt;
     for (const b of $('missions').children) b.setAttribute('aria-checked', String(b.dataset.v === o.mission));
     for (const f of this.segs) f();
-    for (const e of document.querySelectorAll('[data-route]')) e.hidden = o.mission !== 'route';
+    for (const e of document.querySelectorAll('[data-route]')) e.hidden = !['route', 'full'].includes(o.mission);
+    for (const e of document.querySelectorAll('[data-full]')) e.hidden = o.mission !== 'full';
     const liv = LIVERIES[o.livery] || LIVERIES.hcmut;
     $('liveryVal').textContent = `${liv.callsign} · ${liv.reg}`;
     $('optHour').value = o.hour;
@@ -367,7 +383,7 @@ export class UI {
       $('coachStep').textContent = c.n;
       $('coachText').innerHTML = this.isTouch
         ? c.t
-            .replace(/<kbd>(.*?)<\/kbd>/g, (m, q) => (TOUCH_NAMES[q] ? `<kbd>${TOUCH_NAMES[q]}</kbd>` : m))
+            .replace(/<kbd>(.*?)<\/kbd>/g, (m, q) => (TOUCH_NAMES[q] ? `<kbd${/^[A-Z]$/.test(q) && !'WSADRC'.includes(q) && this.g.flow ? ` data-c="Key${q}"` : ''}>${TOUCH_NAMES[q]}</kbd>` : m))
             .replace(/(<kbd>[^<]*<\/kbd>) \1/g, '$1')
             .replace('phím mũi tên', 'cần lái bên trái')
         : c.t;
@@ -393,6 +409,7 @@ export class UI {
       if (this.capT <= 0) $('caption').classList.remove('on');
     }
     this.map.update(dt);
+    this.flight.update(dt);
     this.set('hWarp', 'Tua x' + this.g.warp.rate);
     this.cls('hWarp', 'on', this.g.warp.rate > 1);
     this.tAcc += dt;
@@ -421,7 +438,7 @@ export class UI {
     L.classList.toggle('off', !i?.valid);
     G.classList.toggle('off', !i?.gsValid);
     if (this.isTouch) {
-      const onStand = this.g.mission === 'taxi' && ac.onGround && (this.g.push || this.g.pushed < 30);
+      const onStand = this.g.mission === 'taxi' && ac.onGround && (this.g.push || this.g.pushed < 30); // chuyến đầy đủ gọi xe đẩy ở bảng công tắc
       $('tPush').hidden = !onStand;
     }
     const rev = ac.engines[0].reverse > 0.3,
@@ -538,7 +555,6 @@ export class UI {
   }
   openPause() {
     for (const f of this.segs) f();
-    for (const e of document.querySelectorAll('[data-route]')) e.hidden = o.mission !== 'route';
     $('dlgPause').showModal();
   }
   result(r) {
@@ -666,7 +682,8 @@ export class UI {
     this.el.dataset.state = 'result';
     $('replay').hidden = true;
     $('hud').hidden = false;
-    this.openResult();
+    if (this.g.flow) this.flight.openReport();
+    else this.openResult();
   }
   syncReplay() {
     if (this.g.state !== 'replay') return;

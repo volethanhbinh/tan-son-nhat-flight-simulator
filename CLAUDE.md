@@ -37,5 +37,6 @@ Chỉ thêm dữ liệu, không sửa code lõi:
 - Chỉ dùng dữ liệu có giấy phép cho phép phân phối lại, ghi nguồn trong hồ sơ sân bay và `public/data/LICENSE.md`.
 - Không bịa số liệu sân bay. Số nào không có nguồn thì ghi vào `simulated`.
 - `src/sim/` không phụ thuộc đồ họa và phải chạy được trong Node.
+- Quy trình chuyến đầy đủ nằm trong bảng `PHASES` của `src/game/flow.js`; thêm bước thì sửa bảng đó. Hệ thống máy bay chỉ có khi `ac.sys` tồn tại, các bài khác không được phụ thuộc vào nó.
 - Mã shader không được nhúng số liệu riêng của sân bay (các sân bay dùng chung chương trình shader): truyền qua uniform.
 - Báo thật những gì chưa làm hoặc chưa kiểm tra được.

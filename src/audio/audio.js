@@ -83,6 +83,7 @@ export class Audio {
       rain: noise(this.white, 'highpass', 3200),
       gear: noise(this.white, 'bandpass', 900, 0.6),
       avionics: noise(this.white, 'bandpass', 480, 0.8),
+      apu: noise(this.white, 'bandpass', 500, 0.8),
       scrape: noise(this.white, 'bandpass', 1700, 1.2),
     };
     this.t = [0, 1].map((i) => ({
@@ -91,6 +92,7 @@ export class Audio {
       core: tone('triangle', 1200),
       det: 1 + i * 0.008,
     }));
+    this.whine = tone('triangle', 120); // APU
     this.motor = tone('sawtooth', 190);
     this.motor.f.frequency.value = 900;
     if (this.speechOn) {
@@ -128,16 +130,18 @@ export class Audio {
       d = ac.d,
       n1 = (ac.engines[0].n1 + ac.engines[1].n1) / 2,
       x = clamp((n1 - 18) / 74, 0, 1),
-      on = crashed ? 0 : 1;
+      on = crashed ? 0 : 1,
+      eng = on * smoothstep(1, 17, n1), // động cơ tắt thì im hẳn
+      apu = ac.sys ? ac.sys.apu / 100 : 0;
     const att = inside > 0.5 ? 0.42 : clamp(34 / Math.max(dist, 14), 0.02, 1.15);
     set(this.bus.frequency, inside > 0.5 ? 2600 : lerp(1500, 15000, clamp(90 / Math.max(dist, 20), 0, 1)), 0.15);
     const N = this.n,
       rev = Math.max(ac.engines[0].reverse, ac.engines[1].reverse);
-    set(N.rumble.g.gain, on * att * (0.16 + x * x * 1.5 + rev * x * 1.3));
+    set(N.rumble.g.gain, eng * att * (0.16 + x * x * 1.5 + rev * x * 1.3));
     set(N.rumble.f.frequency, (110 + x * 190) * dopp);
-    set(N.roar.g.gain, on * att * (0.012 + Math.pow(x, 2.2) * 0.42 + rev * x * 0.4));
+    set(N.roar.g.gain, eng * att * (0.012 + Math.pow(x, 2.2) * 0.42 + rev * x * 0.4));
     set(N.roar.f.frequency, (320 + x * 420) * dopp);
-    set(N.hiss.g.gain, on * att * (0.022 + x * 0.06));
+    set(N.hiss.g.gain, eng * att * (0.022 + x * 0.06));
     set(N.hiss.f.frequency, (1900 + x * 2600) * dopp);
     this.t.forEach((e, i) => {
       const r = ac.engines[i].n1 / 100,
@@ -163,7 +167,11 @@ export class Audio {
     );
     set(N.roll.f.frequency, 60 + d.gs * 1.8);
     set(N.rain.g.gain, rain * (inside > 0.5 ? 0.1 + v * 0.0007 : 0.06));
-    set(N.avionics.g.gain, inside * 0.035);
+    set(N.avionics.g.gain, inside * (ac.sys && !ac.sys.ac ? 0 : 0.035));
+    set(N.apu.g.gain, on * att * 0.1 * apu * (1 - 0.7 * eng));
+    set(N.apu.f.frequency, 500 + apu * 1500);
+    set(this.whine.o.frequency, 120 + apu * 860);
+    set(this.whine.g.gain, on * att * 0.02 * smoothstep(0.05, 0.4, apu) * (1 - 0.7 * eng));
     set(N.gear.g.gain, gearMoving && on ? 0.1 : 0, 0.15);
     set(N.scrape.g.gain, ac.scraping * 0.6, 0.05);
     set(this.motor.g.gain, slatMoving && on ? 0.018 * (inside > 0.5 ? 1 : 0.4) : 0, 0.1);
@@ -243,14 +251,14 @@ export class Audio {
   }
 
   /** Giọng gọi độ cao / cảnh báo (tiếng Anh như máy bay thật). */
-  say(text, { rate = 1.15, pitch = 0.75, urgent = false, radio = false } = {}) {
+  say(text, { rate = 1.15, pitch = 0.75, urgent = false, radio = false, pilot = false } = {}) {
     if (this.muted || !this.speechOn) return;
     if (urgent) speechSynthesis.cancel();
     else if (speechSynthesis.pending) return;
     if (radio) {
       this.burst(this.white, { f: 1800, q: 1, g: 0.1, d: 0.08 });
       rate = 1.12;
-      pitch = 1.0;
+      pitch = pilot ? 0.8 : 1.0; // phi công và đài nghe khác nhau
     }
     const u = new SpeechSynthesisUtterance(text);
     if (this.voice) u.voice = this.voice;

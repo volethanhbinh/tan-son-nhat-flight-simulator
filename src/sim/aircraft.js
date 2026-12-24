@@ -22,6 +22,8 @@ export class Engine {
     this.n1 = 20;
     this.target = 20;
     this.running = true;
+    this.starter = false; // khí nén đang quay động cơ (chỉ dùng khi có ac.sys)
+    this.spool = false; // vừa bén lửa, đang lên ga nhỏ
     this.reverse = 0;
     this.egt = 420;
     this.ff = 0.1;
@@ -33,15 +35,15 @@ export class Engine {
     let cmd;
     if (revCmd > 0) cmd = this.reverse > 0.8 ? lerp(idle, 78, revCmd) : idle;
     else cmd = this.reverse > 0.1 ? idle : lerp(idle, N1_MAX, Math.pow(lever, 0.72));
-    this.target = this.running ? cmd : mach > 0.1 ? 8 : 0;
+    this.target = this.running ? cmd : this.starter || mach > 0.1 ? 8 : 0;
     // Động cơ phản lực tăng tốc chậm ở vòng tua thấp
-    const up = clamp(2.2 + (this.n1 - 20) * 0.28, 2.2, 15);
+    const up = this.starter || this.spool ? 0.7 : clamp(2.2 + (this.n1 - 20) * 0.28, 2.2, 15);
     this.n1 += clamp((this.target - this.n1) * 1.6, -13, up) * dt;
     const x = clamp((this.n1 - 18) / 74, 0, 1.05);
     const gross = A320.thrustMax * (0.025 * Math.min(1, this.n1 / 20) + 0.975 * Math.pow(x, 1.75)) * thrustLapse(air, mach);
     this.thrust = this.reverse > 0.5 ? -gross * 0.42 * this.reverse * smoothstep(8, 40, tas) : gross * (1 - this.reverse);
     this.ff = this.running ? 0.09 + (gross / A320.thrustMax) * 1.12 : 0; // kg/s
-    const egtT = this.running ? 400 + 470 * Math.pow(x, 1.2) : 60;
+    const egtT = this.running ? 400 + 470 * Math.pow(x, 1.2) + (this.spool ? 150 : 0) : 60;
     this.egt += (egtT - this.egt) * clamp(dt * 0.6, 0, 1);
   }
   /** Vị trí cần ga cần thiết để tạo ra lực đẩy T (N). */
@@ -80,6 +82,7 @@ export class Aircraft {
     this.parkBrake = false;
     this.autobrake = 0; // 0 tắt, 1 LO, 2 MED, 3 MAX
     this.ap = null;
+    this.sys = null; // Systems khi bay chuyến đầy đủ
     this.fuel = 7000;
     this.payload = 14500;
     this.mass = A320.oew + 21500;
@@ -172,6 +175,7 @@ export class Aircraft {
     this.rollHeld = true;
     for (const e of this.engines) {
       e.running = true;
+      e.starter = e.spool = false;
       e.reverse = 0;
       e.n1 = ias > 60 ? 52 : 20;
       e.egt = ias > 60 ? 600 : 420;
@@ -402,6 +406,7 @@ export class Aircraft {
     const d = this.d,
       s = this.surf;
     if (this.ap) this.ap.update(dt, this);
+    if (this.sys) this.sys.update(dt, this);
     this.systems(dt);
     this.fbw(dt);
 

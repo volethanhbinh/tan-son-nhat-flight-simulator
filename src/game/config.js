@@ -62,6 +62,7 @@ export const MISSIONS = [
   { id: 'landing', name: 'Hạ cánh', desc: 'Cách đường băng 8 dặm, tự tay đưa máy bay xuống rồi nhận điểm.' },
   { id: 'taxi', name: 'Từ bến đỗ', desc: 'Đẩy lùi khỏi nhà ga, lăn ra đường băng rồi cất cánh.' },
   { id: 'route' }, // bay chặng, tên theo sân bay đến
+  { id: 'full' }, // từ bến tới bến, đủ quy trình
   { id: 'free' }, // tên và mô tả lấy từ hồ sơ sân bay (scenic)
   {
     id: 'storm',
@@ -73,7 +74,7 @@ export const MISSIONS = [
 
 /** Các bài bay của một sân bay. dest: sân bay đến đang chọn, không có thì bỏ bài bay chặng. */
 export const missionsAt = (site, dest) =>
-  MISSIONS.filter((m) => m.id !== 'route' || dest).map((m) =>
+  MISSIONS.filter((m) => !['route', 'full'].includes(m.id) || dest).map((m) =>
     m.id === 'free'
       ? { ...m, name: site.scenic.name, desc: site.scenic.desc }
       : m.id === 'route'
@@ -82,8 +83,17 @@ export const missionsAt = (site, dest) =>
             name: `Bay chặng ${site.iata} - ${dest.iata}`,
             desc: `Cất cánh từ ${site.name}, autopilot bay theo lộ trình tới ${dest.name} và tự hạ cánh. Có tua nhanh.`,
           }
-        : m,
+        : m.id === 'full'
+          ? {
+              ...m,
+              name: `Chuyến đầy đủ ${site.iata} - ${dest.iata}`,
+              desc: `Từ bến tới bến: nổ máy, xin phép ATC, lăn, bay tới ${dest.name}, vào bến và tắt máy. Khoảng 25 phút khi có tua nhanh.`,
+            }
+          : m,
   );
+
+/** Chế độ của chuyến đầy đủ. */
+export const MODES = { guide: 'Hướng dẫn', real: 'Thực tế' };
 
 export const KEYS = [
   [
@@ -119,6 +129,15 @@ export const KEYS = [
       ['T', 'Bật / tắt ga tự động'],
       ['I', 'Bắt ILS để tự tiếp cận và hạ cánh'],
       ['X', 'Tua nhanh x2, x4, x8, x16 khi autopilot đang bay ổn định'],
+    ],
+  ],
+  [
+    'Chuyến đầy đủ',
+    [
+      ['Q', 'Gọi ATC, nhắc lại huấn lệnh'],
+      ['E', 'Xác nhận checklist'],
+      ['Y', 'Mở / đóng bảng công tắc'],
+      ['U', 'Gọi xe đẩy lùi'],
     ],
   ],
   [

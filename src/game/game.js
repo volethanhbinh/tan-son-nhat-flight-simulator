@@ -8,6 +8,9 @@ import { Warp } from './warp.js';
 import records from '../data/airports.json' with { type: 'json' };
 import { Airports } from '../world/airports.js';
 import { Space } from '../world/geo.js';
+import { TaxiNet } from '../world/taxi.js';
+import { GuideLine, buildTug } from '../world/guide.js';
+import { fuelPlan } from '../sim/fuel.js';
 import { A320Model, parkedAircraft } from '../aircraft/a320.js';
 import { LIVERIES } from '../aircraft/livery.js';
 import { Cockpit, EYE } from '../aircraft/cockpit.js';
@@ -19,10 +22,11 @@ import { Input } from '../ui/input.js';
 import { UI } from '../ui/ui.js';
 import { Coach, gradeLanding } from './coach.js';
 import { buildAtc } from './atc.js';
+import { FullFlight } from './flow.js';
 import { Traffic } from './traffic.js';
 import { Recorder } from './recorder.js';
 import { Replay } from './replay.js';
-import { WEATHER, MISSIONS, CAMERAS } from './config.js';
+import { WEATHER, MISSIONS, MODES, CAMERAS } from './config.js';
 import { CG_FROM_NOSE, AXIS_Y } from '../sim/a320data.js';
 import { DEG, RAD, KT, FT, FPM, NM, clamp, lerp, smoothstep, wrapPi } from '../sim/units.js';
 
@@ -74,9 +78,12 @@ export class Game {
     this.audio = new Audio();
     this.smoke = new Smoke();
     this.rain = new Rain();
-    this.scene.add(this.smoke.pts, this.rain.lines);
+    this.guide = new GuideLine();
+    this.tug = buildTug();
+    this.scene.add(this.smoke.pts, this.rain.lines, this.tug);
     this.opt = {
       mission: 'takeoff',
+      mode: 'guide',
       livery: 'hcmut',
       airport: records[0].icao,
       runway: '',
@@ -90,6 +97,7 @@ export class Game {
       ...store.get('opt', {}),
     };
     if (!LIVERIES[this.opt.livery]) this.opt.livery = 'hcmut';
+    if (!MODES[this.opt.mode]) this.opt.mode = 'guide';
     if (!QUALITY[this.opt.quality]) this.opt.quality = 'medium';
     if (!WEATHER[this.opt.weather]) this.opt.weather = 'scattered';
     this.airports = new Airports([...records, ...extra]);
@@ -162,7 +170,7 @@ export class Game {
     this.env = {
       wind: this.wind,
       // sân bay khác chưa có cảnh thì chỉ có đường băng là mặt cứng
-      paved: (x, z) => this.world.pavedAt(x, z) || !!this.airports.onRunway(x, z, 3, this.world.site),
+      paved: (x, z) => this.world.pavedAt(x, z) || this.onLead(x, z) || !!this.airports.onRunway(x, z, 3, this.world.site),
       obstacle: (x, z) => this.world.heightAt(x, z),
       ground: (x, z) => this.world.groundAt(x, z),
       elev: this.space.frame.elev,
@@ -249,6 +257,7 @@ export class Game {
       const w = this.nextWorld;
       this.nextWorld = null;
       this.showWorld(w);
+      this.flow?.setArrival(this.taxiSide(w));
       this.atmo.invalidateWideShadow(!!this.pipe.q.wide);
       this.ui.map.prepare(w);
       this.traffic.start(this.ap.runway);
@@ -362,7 +371,7 @@ export class Game {
     this.dest = d;
     o.dest = d?.icao || '';
     if (d && !d.end(o.destRunway)) o.destRunway = d.defaultEnd.name;
-    if (!d && o.mission === 'route') o.mission = 'takeoff';
+    if (!d && (o.mission === 'route' || o.mission === 'full')) o.mission = 'takeoff';
   }
   setDest(icao) {
     this.opt.dest = icao;
@@ -422,6 +431,7 @@ export class Game {
   async toMenu() {
     if (!(await this.ensureWorld(this.site))) return;
     this.state = 'menu';
+    this.dropFlow();
     this.applyWeather();
     this.goHome();
     const s = this.site.defaultEnd;
@@ -465,8 +475,77 @@ export class Game {
     this.ap.computeIls(ac);
   }
 
-  async startFlight() {
+  // ---------- Chuyến đầy đủ ----------
+  /** Mạng đường lăn và bến nhà của một cảnh đã tải. */
+  taxiSide(world) {
+    return { net: new TaxiNet(world.airport, world.local), stand: world.homeStand };
+  }
+  /** Chuyến đầy đủ: vạch vào bến cũng là mặt cứng (OSM có dải hở giữa sân đỗ và đường lăn). */
+  onLead(x, z) {
+    const { site } = this.world,
+      s = this.flow && (site === this.flow.plan.from ? this.flow.dep : this.flow.arr);
+    return !!s && s.net.onLead(x - site.off.x, z - site.off.z);
+  }
+  dropFlow() {
+    this.flow = null;
+    this.ac.sys = null;
+    this.guide.clear();
+    this.tug.visible = false;
+    Object.assign(this.lights, { nav: 1, strobe: 1, beacon: 1 });
+  }
+  makePlan() {
+    return planRoute(this.site, this.dest, this.site.end(this.opt.runway), this.dest.end(this.opt.destRunway)).place(this.space.frame);
+  }
+  /** Hiện tờ kế hoạch bay; người chơi đồng ý thì startFull(). */
+  async dispatch() {
+    if (this.state !== 'menu') await this.toMenu();
+    if (this.state !== 'menu') return;
+    const plan = this.makePlan();
+    this.ui.flight.dispatch({
+      plan,
+      fuel: fuelPlan(plan, this.airports.list),
+      mode: this.opt.mode,
+      callsign: (LIVERIES[this.opt.livery] || LIVERIES.hcmut).callsign,
+    });
+  }
+  startFull({ block, mode }) {
+    return this.startFlight({ block, mode });
+  }
+  /** Traffic đang chiếm đường băng rw (sắp hạ cánh hoặc còn lăn trên băng). */
+  runwayBusy(rw) {
+    const { rw: t, t: at } = this.traffic;
+    return !!t && rw.names.includes(t.name) && at > 78 && at < 192;
+  }
+  flowEvents() {
+    const { flow: f, ui, audio } = this;
+    for (const e of f.events.splice(0)) {
+      if (e.t === 'radio') {
+        audio.say(e.en, { radio: true, pilot: e.who === 'pilot' });
+        ui.caption(`${e.who === 'pilot' ? 'Bạn' : e.unit}: “${e.vi}”`, 8);
+        ui.flight.message(e);
+      } else if (e.t === 'fault') {
+        audio.warn();
+        ui.note(`${e.heavy ? 'Lỗi nặng' : 'Lỗi'}: ${e.text}`);
+      } else if (e.t === 'phase') audio.chime();
+      else if (e.t === 'push-done') {
+        audio.thump(0.4);
+        ui.note('Đẩy lùi xong, xe đẩy đã rời đi');
+      } else if (e.t === 'reroute') ui.note('Đã tính lại đường lăn');
+      else if (e.t === 'vacated') ui.note('Đã rời đường băng');
+      else if (e.t === 'sys' && e.id === 'apu-ready') audio.chime();
+      else if (e.t === 'end') return this.endFull();
+    }
+  }
+  endFull() {
+    const r = this.flow.report();
+    this.showResult(() => this.ui.flight.report(r, this.result));
+  }
+
+  /** go: { block, mode } khi vào chuyến đầy đủ từ tờ kế hoạch bay. */
+  async startFlight(go = null) {
+    if (this.opt.mission === 'full' && !go) return this.dispatch();
     if (!(await this.ensureWorld(this.site))) return;
+    this.dropFlow();
     const m = MISSIONS.find((q) => q.id === this.opt.mission);
     this.mission = m.id;
     if (m.set) Object.assign(this.opt, m.set);
@@ -543,9 +622,33 @@ export class Game {
         ac.place({ x: rw.start.x + rw.dir.x * 42, z: rw.start.z + rw.dir.z * 42, hdg: rw.hdgDeg, flaps: 1, fuel: 8200 });
         ac.parkBrake = true;
         ap.sel.spd = Math.round(ac.d.v2 + 10);
-        ap.setPlan(planRoute(site, this.dest, rw, this.dest.end(this.opt.destRunway)).place(this.space.frame));
+        ap.setPlan(this.makePlan());
         loadCountry();
         break;
+      case 'full': {
+        const dep = this.taxiSide(this.world),
+          { off } = site,
+          s = dep.net.stopPoint(dep.stand),
+          plan = this.makePlan();
+        ac.place({ x: s.x + off.x, z: s.z + off.z, hdg: s.hdg * RAD, fuel: go.block });
+        this.flow = new FullFlight({
+          ac,
+          ap,
+          plan,
+          mode: go.mode,
+          dep,
+          lights: this.lights,
+          fuel: fuelPlan(plan, this.airports.list),
+          livery: this.opt.livery,
+          wdir: this.opt.wdir,
+          wind: this.opt.wind,
+          busy: (r) => this.runwayBusy(r),
+        });
+        ap.sel.spd = 150;
+        this.ui.flight.start();
+        loadCountry();
+        break;
+      }
       case 'taxi': {
         const s = this.world.homeStand;
         ac.place({ x: s.x - Math.sin(s.hdg) * 12, z: s.z + Math.cos(s.hdg) * 12, hdg: s.hdg * RAD, fuel: 8200 });
@@ -579,15 +682,15 @@ export class Game {
     }
     ap.sel.hdg = Math.round(ac.d.hdg) % 360;
     ap.fdHdg = true;
-    this.lights.land = this.opt.hour < 6.2 || this.opt.hour > 17.7 || this.weather.rain || !ac.onGround ? 1 : 0;
-    this.lights.taxi = this.lights.land;
+    if (!this.flow) this.lights.land = this.opt.hour < 6.2 || this.opt.hour > 17.7 || this.weather.rain || !ac.onGround ? 1 : 0;
+    if (!this.flow) this.lights.taxi = this.lights.land;
     this.called = new Set();
     this.td = null;
     this.resultShown = false;
     this.crashT = 0;
     this.alerts = new Map();
     this.flown = false;
-    this.coach.start(m.id);
+    if (!this.flow) this.coach.start(m.id);
     this.look = { yaw: 0, pitch: 0, zoom: 1, idle: 9 };
     for (let i = 0; i < 240 && ac.onGround; i++) ac.step(DT);
     ac.events.length = 0;
@@ -601,7 +704,7 @@ export class Game {
     this.ui.state('fly');
     this.canvas.focus();
     this.flightT = 0;
-    this.atcDone = false;
+    this.atcDone = !!this.flow; // chuyến đầy đủ tự gọi ATC
   }
   pause() {
     if (this.state !== 'fly') return;
@@ -632,6 +735,23 @@ export class Game {
     const cams = Object.keys(CAMERAS);
     if (/^(Digit|Numpad)[1-5]$/.test(c)) return this.setView(cams[+c.at(-1) - 1]);
     if (ac.crashed) return;
+    if (this.flow) {
+      if (c.startsWith('sw:')) {
+        audio.click();
+        const t = this.flow.press(c.slice(3));
+        this.ui.flight.t = 0;
+        return t && this.ui.note(t);
+      }
+      const act = { KeyQ: 'callAtc', KeyE: 'confirm', KeyU: 'tug' }[c];
+      if (act) {
+        audio.click();
+        const t = this.flow[act]();
+        return t && this.ui.note(t);
+      }
+      if (c === 'KeyY') return this.ui.flight.toggle();
+      if (c === 'KeyL') return this.cmd('sw:lt-land');
+      if (c === 'KeyN' && this.flow.pushing) return this.ui.note('Xe đẩy đang kéo máy bay, chưa kéo phanh tay được');
+    }
     switch (c) {
       case 'KeyC':
         this.setView(cams[(cams.indexOf(this.view) + 1) % cams.length]);
@@ -791,6 +911,7 @@ export class Game {
     return { ac, ap, alerts: this.alerts.size, stick, dist: this.airports.nearest(ac.pos.x, ac.pos.z).dist };
   }
   toggleWarp() {
+    if (this.flow?.pend) return this.ui.note('Chưa tua được: đang liên lạc với ATC');
     const why = this.warp.cycle(this.warpState());
     this.audio.click();
     this.ui.note(why ? `Chưa tua được: ${why}` : this.warp.rate > 1 ? `Tua nhanh x${this.warp.rate}` : 'Tốc độ thường');
@@ -838,13 +959,21 @@ export class Game {
   }
 
   // ---------- Bấm núm trong buồng lái ----------
+  /** Đèn của công tắc trên trần và bệ giữa. Ngoài chuyến đầy đủ thì mọi thứ coi như đã bật sẵn. */
+  switchLit(id) {
+    if (this.flow) return this.flow.lit(id);
+    if (id.startsWith('lt-')) return this.lights[id.slice(3)] ? 'on' : '';
+    return ['bat', 'adirs', 'pumps', 'seat', 'eng0', 'eng1'].includes(id) ? 'on' : '';
+  }
   pick(e) {
     if (this.view !== 'cockpit' || !this.ckpt) return null;
     _v.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1, 0);
     this.ray.setFromCamera(_v, this.ckpt.cam);
     this.ray.far = 2.5;
-    const h = this.ray.intersectObjects(this.ckpt.hits, false)[0];
-    return h ? h.object.userData.hit : null;
+    const h = this.ray.intersectObjects([...this.ckpt.hits, ...this.ckpt.panels], false)[0];
+    if (!h) return null;
+    const { hit, panel } = h.object.userData;
+    return hit || panel.at(h.uv);
   }
   cockpitClick(e) {
     if (this.state !== 'fly') return;
@@ -852,6 +981,7 @@ export class Game {
     if (!h) return;
     const map = { ap: 'KeyZ', athr: 'KeyT', appr: 'KeyI', gear: 'KeyG', park: 'KeyN' };
     if (map[h.act]) this.cmd(map[h.act]);
+    else if (h.act.startsWith('sw:')) this.flow ? this.cmd(h.act) : this.ui.note('Công tắc này dùng trong Chuyến đầy đủ');
     else if (h.act === 'flaps') this.cmd(e.button === 2 ? 'KeyV' : 'KeyF');
     else if (h.act === 'spoiler') this.cmd(e.button === 2 ? 'KeyJ' : 'KeyK');
     else if (h.act.startsWith('abrk')) {
@@ -933,6 +1063,16 @@ export class Game {
       const why = this.warp.check(this.warpState(Math.abs(i.pitch) > 0.05 || Math.abs(i.roll) > 0.05 || i.yaw || i.thr || i.brake));
       if (why) this.ui.note(`Về tốc độ thường: ${why}`);
     }
+    const { flow } = this;
+    if (flow) {
+      // có việc mới phải gọi ATC thì về tốc độ thường, mỗi việc nhắc một lần
+      const why = flow.busyNow();
+      if (why && why !== this.busyWhy && this.warp.rate > 1) {
+        this.warp.reset();
+        this.ui.note(flow.real ? 'Về tốc độ thường' : `Về tốc độ thường: ${why}`);
+      }
+      this.busyWhy = why;
+    }
     this.acc += dt;
     let n = 0;
     const most = 16 * rate;
@@ -940,6 +1080,7 @@ export class Game {
       this.pPos.copy(ac.pos);
       this.pQuat.copy(ac.quat);
       if (this.push) this.pushStep(i);
+      flow?.step(DT);
       ac.step(DT);
       this.rec.tick(ac, ap, this.wind, this.traffic.t + n * DT);
       for (const e of ac.events) e.at ??= this.rec.t;
@@ -955,16 +1096,31 @@ export class Game {
     this.syncView(false);
     this.traffic.update(dt);
     this.events(real);
+    flow?.update(dt);
     this.monitor(real);
     this.effects(real);
     if (this.flightT > this.retryAt) this.streamWorld();
-    const c = this.coach.update(real, { ac, d, ap, site: ap.runway.airport, push: this.push, pushed: this.pushed });
+    if (flow) this.flowScene();
+    const c = flow ? flow.guide() : this.coach.update(real, { ac, d, ap, site: ap.runway.airport, push: this.push, pushed: this.pushed });
     this.ui.coach(c);
     this.ui.update(real);
     if (!this.atcDone && this.flightT > 2.5) {
       this.atcDone = true;
       this.atc();
     }
+  }
+  /** Vạch xanh và xe đẩy theo trạng thái chuyến bay. */
+  flowScene() {
+    const { flow: f } = this,
+      here = f.nav && f.nav.airport === this.world.site && this.ac.onGround;
+    this.guide.update(this.world.group, here ? f.nav : null, here ? f.nextHold() : null);
+    this.tug.visible = f.pushing;
+    if (f.pushing) {
+      this.tug.position.copy(_v.set(0, 0, -11.75).applyQuaternion(this.vQuat).add(this.vPos)).setY(0);
+      this.tug.rotation.y = -this.ac.d.psi;
+    }
+    if (this.crashT || this.state !== 'fly') return;
+    this.flowEvents();
   }
   pushStep(i) {
     const ac = this.ac,
@@ -1016,7 +1172,7 @@ export class Game {
       else if (e === 'plan-arr') this.streamWorld();
       else if (e === 'nav-ils') ui.note(`Đã vào trục đường băng ${ap.runway.name}. ${ui.isTouch ? 'Bấm ILS' : 'Nhấn I'} để hạ cánh`);
       else if (e === 'loc') {
-        if (ap.plan && !this.landCall) {
+        if (ap.plan && !this.flow && !this.landCall) {
           this.landCall = true;
           this.atc('landing');
         } else ui.note('Đã bắt tia LOC');
@@ -1096,7 +1252,7 @@ export class Game {
       }
       const liv = LIVERIES[this.opt.livery] || LIVERIES.hcmut;
       this.result = { ...g, record: rec, rw: this.td.rw, auto: this.td.auto, callsign: liv.callsign, reg: liv.reg };
-      this.showResult(() => ui.result(this.result));
+      if (!this.flow) this.showResult(() => ui.result(this.result)); // chuyến đầy đủ báo điểm ở báo cáo cuối
     }
     // chạm rồi bay tiếp: tính lần hạ cánh sau như mới
     if (this.td && !ac.onGround && ac.airTime > 8) this.forgetLanding();
@@ -1256,6 +1412,7 @@ export class Game {
       );
     else L.push(['SEAT BELTS', 'green']);
     if (ac.parkBrake) R.push(['PARK BRK', 'green']);
+    if (ac.sys?.apuReady) R.push(['APU AVAIL', 'green']);
     if (ac.surf.spoiler > 0.1) R.push(['SPEED BRK', 'green']);
     if (this.lights.land) R.push(['LDG LT', 'green']);
     if (ac.autobrake && !ac.onGround) R.push(['AUTO BRK', 'green']);
@@ -1621,6 +1778,8 @@ export class Game {
       ndRange: this.ndRange,
       master: this.master,
       livery: LIVERIES[this.opt.livery] || LIVERIES.hcmut,
+      lit: (id) => this.switchLit(id),
+      hi: this.flow?.guide()?.hi,
     };
     if (inside) {
       const vis = (this.sunVis = lerp(this.sunVis ?? 1, atmo.sunVisibility(cam.position), Math.min(1, dt * 1.5)));

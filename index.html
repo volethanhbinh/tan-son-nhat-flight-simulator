@@ -35,6 +35,7 @@
         <div class="opt" data-route hidden><span class="lab">Sân bay đến</span><div class="seg" id="optDest" role="radiogroup" aria-label="Sân bay đến"></div></div>
         <div class="opt" data-route hidden><span class="lab">Đường băng đến</span><div class="seg" id="optDestRunway" role="radiogroup" aria-label="Đường băng đến"></div></div>
         <p class="opt route-info" id="routeInfo" data-route hidden></p>
+        <div class="opt" data-full hidden><span class="lab">Chế độ</span><div class="seg" id="optMode" role="radiogroup" aria-label="Chế độ chuyến đầy đủ"></div></div>
         <div class="opt"><span class="lab">Thời tiết</span><div class="seg" id="optWeather" role="radiogroup" aria-label="Thời tiết"></div></div>
         <label class="opt"><span class="lab">Giờ <b id="hourVal">09:00</b></span><input type="range" id="optHour" min="0" max="23.75" step="0.25"></label>
         <label class="opt"><span class="lab">Gió <b id="windVal">8 kt</b></span><input type="range" id="optWind" min="0" max="35" step="1"></label>
@@ -60,6 +61,14 @@
       <button id="hHelp" title="Phím điều khiển (H)">Phím</button>
     </div>
     <div id="coach" aria-live="polite"><span id="coachStep"></span><p id="coachText"></p></div>
+    <section id="flow" hidden aria-label="Quy trình bay">
+      <button id="fHead" title="Thu gọn hoặc mở checklist"><b id="fName"></b><span id="fCount"></span></button>
+      <ul id="fList"></ul>
+      <p id="fMsg" aria-live="polite"></p>
+      <div class="f-act"><button id="fAtc" title="Gọi ATC hoặc nhắc lại huấn lệnh (Q)"><kbd>Q</kbd><span id="fAtcTxt">Gọi ATC</span></button><button id="fConfirm" title="Xác nhận checklist (E)"><kbd>E</kbd>Xác nhận</button><button id="fPanel" title="Bảng công tắc (Y)"><kbd>Y</kbd>Công tắc</button></div>
+      <button id="fEnd" class="primary" hidden>Kết thúc chuyến</button>
+    </section>
+    <section id="panel" hidden aria-label="Bảng công tắc"><div id="pnBody"></div><button id="pnClose">Đóng (Y)</button></section>
     <button id="mini" title="Mở bản đồ lớn (Tab)" aria-label="Mở bản đồ lớn"><canvas></canvas></button>
     <section id="map" hidden aria-label="Bản đồ">
       <canvas id="mapView"></canvas>
@@ -137,6 +146,27 @@
       <div class="pair" id="rReview"><button id="rReplay">Xem lại hạ cánh</button><button id="rPhoto">Ảnh khoe điểm</button></div>
       <button class="primary" id="rAgain">Bay lại</button>
       <div class="pair"><button id="rContinue">Bay tiếp</button><button id="rMenu">Về màn hình chính</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="dlgPlan">
+    <h2 id="plTitle"></h2>
+    <p id="plRoute"></p>
+    <p id="plMode"></p>
+    <table class="sheet" id="plTable"></table>
+    <div class="fuel"><span>Nhiên liệu nạp</span><b id="plBlock"></b><input type="range" id="plFuel" step="100" aria-label="Nhiên liệu nạp"><em id="plNote"></em></div>
+    <div class="pair"><button class="primary" id="plGo">Vào buồng lái</button><button id="plBack">Quay lại</button></div>
+  </dialog>
+
+  <dialog id="dlgReport">
+    <h2 id="rpTitle"></h2>
+    <p id="rpText"></p>
+    <table class="sheet" id="rpTable"></table>
+    <div class="faults" id="rpFaults"></div>
+    <div class="faults" id="rpMissed"></div>
+    <div class="col">
+      <button id="rpReplay">Xem lại hạ cánh</button>
+      <div class="pair"><button class="primary" id="rpAgain">Bay chuyến mới</button><button id="rpMenu">Về màn hình chính</button></div>
     </div>
   </dialog>
 
