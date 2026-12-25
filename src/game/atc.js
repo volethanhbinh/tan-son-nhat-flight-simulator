@@ -42,6 +42,11 @@ export function buildAtc({ livery, mission, runway, wdir, wind }) {
       en: `${cs}, pushback approved, runway ${spell(runway)}.`,
       vi: `${csVi}, được phép đẩy lùi, dùng đường băng ${runway}.`,
     };
+  if (mission === 'ditch')
+    return {
+      en: `${cs}, roger, ditching. Rescue services alerted, ${wt}.`,
+      vi: `${csVi}, đã rõ bạn sẽ đáp xuống nước. Đội cứu hộ đã được báo, ${vn}.`,
+    };
   if (mission !== 'free')
     return {
       en: `${cs}, ${wt}, runway ${spell(runway)}, cleared to land.`,

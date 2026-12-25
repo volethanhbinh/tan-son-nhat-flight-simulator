@@ -4,5 +4,17 @@
     "to": "VVDN",
     "via": ["BMT", "PK"],
     "simulated": "Đài BMT, PK là thật (OurAirports), nhưng việc nối chúng thành đường bay này do game đặt, chưa đối chiếu với đường hàng không chính thức"
+  },
+  {
+    "from": "VVTS",
+    "to": "VVNB",
+    "via": ["BMT", "PK", "HUE", "VIN", "NAH"],
+    "simulated": "Các đài BMT, PK, HUE, VIN, NAH là thật (OurAirports), nhưng việc nối chúng thành đường bay này do game đặt, chưa đối chiếu với đường hàng không chính thức"
+  },
+  {
+    "from": "VVDN",
+    "to": "VVNB",
+    "via": ["HUE", "VIN", "NAH"],
+    "simulated": "Các đài HUE, VIN, NAH là thật (OurAirports), nhưng việc nối chúng thành đường bay này do game đặt, chưa đối chiếu với đường hàng không chính thức"
   }
 ]

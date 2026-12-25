@@ -15,7 +15,11 @@
     "test": "node --test",
     "data:fetch": "node tools/fetch-data.mjs",
     "data:build": "node tools/build-data.mjs",
-    "data:country": "node tools/fetch-country.mjs"
+    "data:country": "node tools/fetch-country.mjs",
+    "dem:fetch": "node tools/fetch-dem.mjs",
+    "dem:build": "node tools/build-dem.mjs",
+    "water:fetch": "node tools/fetch-water.mjs",
+    "water:build": "node tools/build-water.mjs"
   },
   "dependencies": {
     "@fontsource/b612-mono": "^5.3.1",

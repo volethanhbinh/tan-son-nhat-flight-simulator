@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Atmosphere, U } from '../gfx/atmosphere.js';
 import { Pipeline, QUALITY } from '../gfx/pipeline.js';
 import { Smoke, Rain } from '../gfx/effects.js';
-import { World, loadCountry } from '../world/world.js';
+import { World, loadCountry, loadCountryDem, loadCountryWater } from '../world/world.js';
+import { Terrain } from '../world/terrain.js';
+import { Taws } from '../sim/taws.js';
 import { planRoute } from '../world/routes.js';
 import { Warp } from './warp.js';
 import records from '../data/airports.json' with { type: 'json' };
@@ -22,6 +24,10 @@ import { Audio } from '../audio/audio.js';
 import { Input } from '../ui/input.js';
 import { UI } from '../ui/ui.js';
 import { Coach, gradeLanding } from './coach.js';
+import { Water } from '../world/water.js';
+import { Lakes } from '../world/lakes.js';
+import { Wake } from '../gfx/wake.js';
+import { gradeDitch } from '../sim/ditch.js';
 import { buildAtc } from './atc.js';
 import { FullFlight } from './flow.js';
 import { Traffic } from './traffic.js';
@@ -32,6 +38,7 @@ import { CG_FROM_NOSE, AXIS_Y } from '../sim/a320data.js';
 import { DEG, RAD, KT, FT, FPM, NM, clamp, lerp, smoothstep, wrapPi } from '../sim/units.js';
 
 const DT = 1 / 120;
+const NO_TAWS = { ahead: null, terrain: 0, low: false, sink: false };
 const _v = new THREE.Vector3(),
   _v2 = new THREE.Vector3(),
   _c = new THREE.Color(),
@@ -78,10 +85,11 @@ export class Game {
     this.scene.add(this.atmo.dome, this.atmo.sun, this.atmo.sun.target, this.atmo.sun2, this.atmo.sun2.target);
     this.audio = new Audio();
     this.smoke = new Smoke();
+    this.wake = new Wake();
     this.rain = new Rain();
     this.guide = new GuideLine();
     this.tug = buildTug();
-    this.scene.add(this.smoke.pts, this.rain.lines, this.tug);
+    this.scene.add(this.wake.group, this.smoke.pts, this.rain.lines, this.tug);
     this.opt = {
       mission: 'takeoff',
       mode: 'guide',
@@ -106,7 +114,13 @@ export class Game {
     this.site = this.airports.get(airport) || this.airports.get(this.opt.airport) || this.airports.list[0];
     this.opt.airport = this.site.icao;
     this.space = new Space(this.airports, this.site);
-    this.world = new World(this.site);
+    this.terrain = new Terrain(this.airports);
+    this.terrain.place(this.space.frame);
+    this.taws = new Taws();
+    this.water = new Water(this.terrain);
+    this.lakes = null; // hồ lớn ở xa sân bay, có khi dữ liệu cả nước đã tải
+    this.lakesT = 0;
+    this.world = new World(this.site, this.terrain, this.water);
     this.fixOptions();
     this.warp = new Warp();
     if (!MISSIONS.some((m) => m.id === this.opt.mission)) this.opt.mission = 'takeoff';
@@ -122,6 +136,9 @@ export class Game {
     this.acc = 0;
     this.flash = 0;
     this.nextFlash = 6;
+    /** Chuyến này bay chặng: cần địa hình cả nước. */
+    this.wide = false;
+    this.terrOnNd = false;
     this.msgs = { left: [], right: [] };
     this.ndRange = 10;
     this.vPos = new THREE.Vector3();
@@ -175,6 +192,7 @@ export class Game {
       paved: (x, z) => this.world.pavedAt(x, z) || this.onLead(x, z) || !!this.airports.onRunway(x, z, 3, this.world.site),
       obstacle: (x, z) => this.world.heightAt(x, z),
       ground: (x, z) => this.world.groundAt(x, z),
+      water: (x, z) => this.water.at(x, z),
       elev: this.space.frame.elev,
       wet: 0,
     };
@@ -218,6 +236,27 @@ export class Game {
       this.scene.remove(old.group);
       old.dispose();
     }
+    this.syncTerrain(true);
+  }
+  /**
+   * Bật địa hình khi cảnh đang hiện có dữ liệu độ cao, hoặc khi bay chặng và lưới cả nước đã tải xong.
+   * Bay quanh Tân Sơn Nhất thì mặt đất phẳng như cũ. force: cảnh vừa đổi.
+   */
+  syncTerrain(force = false) {
+    const { terrain: t, world, ac } = this,
+      on = !!world.yAt || (this.wide && !!t.country);
+    if (on !== t.on) {
+      // mặt đất dưới máy bay không được nhảy khi đang bay thấp
+      if (!force && on && this.state === 'fly') {
+        t.on = true;
+        const y = t.heightAt(ac.pos.x, ac.pos.z);
+        t.on = false;
+        if (Math.abs(y) > 0.01 && ac.pos.y - y < 1500) return;
+      }
+      t.on = on;
+      force = true;
+    }
+    if (force) world.syncRelief();
   }
 
   // ---------- Cảnh theo chặng ----------
@@ -233,7 +272,7 @@ export class Game {
       b = far(dest);
     if (!this.nextWorld) {
       if (back ? b > 120000 || b > a : !plan.arriving || (b > 350000 && a < 130000)) return;
-      const w = (this.nextWorld = new World(dest));
+      const w = (this.nextWorld = new World(dest, this.terrain, this.water));
       w.ready = false;
       w.load(() => {})
         .then(async () => {
@@ -289,7 +328,7 @@ export class Game {
     this.input.enabled = false;
     this.audio.suspend();
     this.ui.busy(true);
-    const w = new World(site);
+    const w = new World(site, this.terrain, this.water);
     try {
       await w.load((p, t) => this.ui.loading(p, t));
       this.dress(w);
@@ -456,8 +495,10 @@ export class Game {
   /** Đưa gốc toạ độ về sân bay đang chọn trước khi đặt lại mọi thứ. */
   goHome() {
     this.space.start(this.site);
+    this.wide = false;
     this.env.elev = this.space.frame.elev;
     this.world.relocate(this.space.frame);
+    this.syncTerrain();
     this.atmo.setPlace(this.space.frame.lat0, this.space.frame.lon0);
     U.uSkyOff.value.set(0, 0);
     this.ui.map.relocate();
@@ -468,7 +509,7 @@ export class Game {
     for (const v of [ac.pos, this.pPos, this.vPos, this.pCam, this.flybyPos]) if (v) shift.move(v);
     this.env.elev = this.space.frame.elev;
     for (const o of [U.uCloudOff.value, U.uSkyOff.value]) o.set(o.x - shift.dx, o.y - shift.dz);
-    for (const o of [this.ap, this.rec, this.smoke, this.rain, this.pipe, this.ui.map]) o.onShift(shift);
+    for (const o of [this.ap, this.rec, this.smoke, this.wake, this.rain, this.pipe, this.ui.map]) o.onShift(shift);
     this.world.relocate(this.space.frame);
     this.atmo.setPlace(this.space.frame.lat0, this.space.frame.lon0);
     this.atmo.invalidateWideShadow(!!this.pipe.q.wide);
@@ -566,9 +607,13 @@ export class Game {
     ap.setRunway(rw);
     ap.sel.hdg = Math.round(rw.hdgDeg);
     this.warp.reset();
+    this.taws.reset();
+    this.terrOnNd = false;
     this.retryAt = 0;
     this.landCall = false;
     this.smoke.clear();
+    this.wake.clear();
+    this.ditched = false;
     this.ui.map.reset();
     this.rec.reset();
     this.result = null;
@@ -580,11 +625,12 @@ export class Game {
     const land = () => {
       const D = 8 * NM,
         h = (D + rw.gsOffset) * Math.tan(3 * DEG),
-        gam = -3 * DEG;
+        gam = -3 * DEG,
+        agl = h + 3.6 - this.env.ground(rw.thr.x - rw.dir.x * D, rw.thr.z - rw.dir.z * D); // dốc ILS tính từ mặt sân
       ac.place({
         x: rw.thr.x - rw.dir.x * D,
         z: rw.thr.z - rw.dir.z * D,
-        agl: h + 3.6,
+        agl,
         hdg: rw.hdgDeg,
         ias: 168,
         gamma: gam,
@@ -599,7 +645,7 @@ export class Game {
       ac.place({
         x: ac.pos.x,
         z: ac.pos.z,
-        agl: h + 3.6,
+        agl,
         hdg: rw.hdgDeg - crab * RAD,
         ias: 168,
         gamma: gam,
@@ -627,6 +673,8 @@ export class Game {
         ap.sel.spd = Math.round(ac.d.v2 + 10);
         ap.setPlan(this.makePlan());
         loadCountry();
+        loadCountryDem(this.terrain);
+        this.wide = true;
         break;
       case 'full': {
         const dep = this.taxiSide(this.world),
@@ -650,6 +698,8 @@ export class Game {
         ap.sel.spd = 150;
         this.ui.flight.start();
         loadCountry();
+        loadCountryDem(this.terrain);
+        this.wide = true;
         break;
       }
       case 'taxi': {
@@ -658,6 +708,30 @@ export class Game {
         ac.parkBrake = true;
         ap.sel.alt = site.level(4000);
         ap.sel.spd = 150;
+        break;
+      }
+      case 'ditch': {
+        const { at, hdg } = site.rec.ditch,
+          D = 5200, // bắt đầu cách đầu đoạn nước chừng này
+          y = this.water.at(at[0], at[1])?.y ?? 0,
+          x = at[0] - Math.sin(hdg * DEG) * D,
+          z = at[1] + Math.cos(hdg * DEG) * D;
+        ac.place({
+          x,
+          z,
+          agl: y + 330 - this.env.ground(x, z),
+          hdg: hdg + this.wind.crab(300, hdg * DEG, 145 * KT) * RAD, // bù gió để không trôi khỏi lòng sông
+          ias: 145,
+          gamma: -2.5 * DEG,
+          flaps: 3,
+          gear: false,
+          fuel: 3000,
+          lever: 0.1,
+        });
+        ap.toggleAthr(ac); // ga tự động giữ tốc độ, người chơi chỉ lo mũi và cánh
+        ac.ditchValves = this.ui.isTouch; // cảm ứng không có phím 7 nên bật sẵn
+        this.manageSpeed();
+        ap.sel.alt = site.level(1500);
         break;
       }
       case 'free': {
@@ -739,8 +813,10 @@ export class Game {
     const cams = Object.keys(CAMERAS);
     if (/^(Digit|Numpad)[1-5]$/.test(c)) return this.setView(cams[+c.at(-1) - 1]);
     if (ac.crashed) return;
+    if (/^(Digit|Numpad)8$/.test(c)) return this.toggleTerr();
     if (/^(Digit|Numpad)9$/.test(c)) return this.toggleRnp();
     if (/^(Digit|Numpad)0$/.test(c)) return this.toggleHold();
+    if (c === 'sw:ditch') return this.cmd('Digit7');
     if (this.flow) {
       if (c.startsWith('sw:')) {
         audio.click();
@@ -792,6 +868,11 @@ export class Game {
         }
         break;
       }
+      case 'Digit7':
+        ac.ditchValves = !ac.ditchValves;
+        audio.click();
+        this.ui.note(ac.ditchValves ? 'DITCHING: đã đóng van dưới bụng, có trợ lái khi sát mặt nước' : 'DITCHING: tắt');
+        break;
       case 'KeyV':
         if (ac.flapLever > 0) {
           if (air && ac.flapLever === 1 && ac.d.ias < ac.d.sSpeed - 12) {
@@ -928,6 +1009,13 @@ export class Game {
     this.audio.click();
     this.ui.note(why ? `Chưa tua được: ${why}` : this.warp.rate > 1 ? `Tua nhanh x${this.warp.rate}` : 'Tốc độ thường');
   }
+  /** Nhấn 8: bật tắt địa hình trên màn hình ND. */
+  toggleTerr() {
+    this.audio.click();
+    if (!this.terrain.on) return this.ui.note('Chưa có dữ liệu địa hình ở đây');
+    this.terrOnNd = !this.terrOnNd;
+    this.ui.note(this.terrOnNd ? 'Đã bật địa hình trên màn hình ND' : 'Đã tắt địa hình trên màn hình ND');
+  }
   /** Nhấn 9: đổi kiểu tiếp cận giữa ILS và RNP. */
   toggleRnp(on = !this.ap.mode.rnp) {
     const { ap, ac, ui } = this;
@@ -1012,6 +1100,7 @@ export class Game {
   // ---------- Bấm núm trong buồng lái ----------
   /** Đèn của công tắc trên trần và bệ giữa. Ngoài chuyến đầy đủ thì mọi thứ coi như đã bật sẵn. */
   switchLit(id) {
+    if (id === 'ditch') return this.ac.ditchValves ? 'on' : '';
     if (this.flow) return this.flow.lit(id);
     if (id.startsWith('lt-')) return this.lights[id.slice(3)] ? 'on' : '';
     return ['bat', 'adirs', 'pumps', 'seat', 'eng0', 'eng1'].includes(id) ? 'on' : '';
@@ -1030,9 +1119,9 @@ export class Game {
     if (this.state !== 'fly') return;
     const h = this.pick(e);
     if (!h) return;
-    const map = { ap: 'KeyZ', athr: 'KeyT', appr: 'KeyI', gear: 'KeyG', park: 'KeyN' };
+    const map = { ap: 'KeyZ', athr: 'KeyT', appr: 'KeyI', gear: 'KeyG', park: 'KeyN', terr: 'Digit8' };
     if (map[h.act]) this.cmd(map[h.act]);
-    else if (h.act.startsWith('sw:')) this.flow ? this.cmd(h.act) : this.ui.note('Công tắc này dùng trong Chuyến đầy đủ');
+    else if (h.act.startsWith('sw:')) this.flow || h.act === 'sw:ditch' ? this.cmd(h.act) : this.ui.note('Công tắc này dùng trong Chuyến đầy đủ');
     else if (h.act === 'flaps') this.cmd(e.button === 2 ? 'KeyV' : 'KeyF');
     else if (h.act === 'spoiler') this.cmd(e.button === 2 ? 'KeyJ' : 'KeyK');
     else if (h.act.startsWith('abrk')) {
@@ -1155,7 +1244,13 @@ export class Game {
     flow?.update(dt);
     this.monitor(real);
     this.effects(real);
+    if (this.wide && !this.terrain.on) this.syncTerrain();
     if (this.flightT > this.retryAt) this.streamWorld();
+    if (!this.lakes && (this.lakesT -= real) < 0) {
+      this.lakesT = 3;
+      const { off } = this.world.site;
+      if (this.wide || this.terrain.on || Math.hypot(ac.pos.x - off.x, ac.pos.z - off.z) > 18000) this.needLakes();
+    }
     if (flow) this.flowScene();
     const c = flow ? flow.guide() : this.coach.update(real, { ac, d, ap, site: ap.runway.airport, push: this.push, pushed: this.pushed });
     this.ui.coach(c);
@@ -1167,16 +1262,24 @@ export class Game {
   }
   /** Vạch xanh và xe đẩy theo trạng thái chuyến bay. */
   flowScene() {
-    const { flow: f } = this,
+    const { flow: f, ac } = this,
       here = f.nav && f.nav.airport === this.world.site && this.ac.onGround;
     this.guide.update(this.world.group, here ? f.nav : null, here ? f.nextHold() : null);
     this.tug.visible = f.pushing;
     if (f.pushing) {
-      this.tug.position.copy(_v.set(0, 0, -11.75).applyQuaternion(this.vQuat).add(this.vPos)).setY(0);
+      this.tug.position.copy(_v.set(0, 0, -11.75).applyQuaternion(this.vQuat).add(this.vPos)).setY(ac.groundY);
       this.tug.rotation.y = -this.ac.d.psi;
     }
     if (this.crashT || this.state !== 'fly') return;
     this.flowEvents();
+  }
+  /** Hồ lớn cả nước: chỉ tải khi bay chặng, ở sân có địa hình, hoặc khi bay ra xa. */
+  needLakes() {
+    loadCountryWater(this.water).then((ok) => {
+      if (!ok || this.lakes) return;
+      this.lakes = new Lakes(this.water, this.world.detailU);
+      this.scene.add(this.lakes.group);
+    });
   }
   pushStep(i) {
     const ac = this.ac,
@@ -1251,6 +1354,15 @@ export class Game {
         this.rec.event('contact', { id: e.id, v: e.v, gs: e.gs }, e.at);
         this.contactFx(e);
       }
+      if (e.t === 'splash') {
+        this.rec.event('splash', { v: e.vs, gs: e.gs }, e.at);
+        this.splashFx(e);
+        if (e.first) {
+          this.rec.touchdownAt = e.at;
+          this.push = false;
+          ui.note('Đã chạm mặt nước');
+        }
+      }
       if (e.t === 'liftoff') {
         this.flown = true;
         if (this.td && !this.resultShown) this.td.bounces++;
@@ -1308,6 +1420,17 @@ export class Game {
         if (this.view === 'cockpit' || this.view === 'wing') this.setView('chase');
       }
     }
+    // đã dừng trên mặt nước
+    if (ac.afloat && !this.ditched && !this.crashT && d.gs < 4) {
+      this.ditched = true;
+      const h = ac.ditch.hit,
+        liv = LIVERIES[this.opt.livery] || LIVERIES.hcmut,
+        min = Math.max(1, Math.round(ac.ditch.timeLeft(ac.ditchValves) / 60)),
+        r = gradeDitch(h);
+      r.items.push({ label: 'Còn nổi được khoảng', val: `${min} phút`, cls: min > 15 ? 'good' : 'mid' });
+      this.result = { ...r, record: false, wet: true, rw: 'mặt nước', where: { sông: 'Đáp trên sông hồ gần sân bay', biển: 'Đáp trên biển', hồ: `Đáp trên ${h.name || 'hồ'}` }[h.kind], auto: false, callsign: liv.callsign, reg: liv.reg };
+      this.showResult(() => ui.result(this.result));
+    }
     // đã dừng sau khi hạ cánh
     if (this.td && !this.resultShown && ac.onGround && d.gs < 13) {
       this.resultShown = true;
@@ -1348,7 +1471,7 @@ export class Game {
       _v.copy(g.p).applyQuaternion(ac.quat).add(ac.pos);
       this.smoke.emit(
         _v.x + (Math.random() - 0.5),
-        0.3,
+        ac.groundY + 0.3,
         _v.z + (Math.random() - 0.5),
         ac.vel.x * (0.15 + Math.random() * 0.35),
         0.6 + Math.random(),
@@ -1361,6 +1484,30 @@ export class Game {
         },
       );
     }
+  }
+  /** Bọt nước tung lên khi thân đập xuống. */
+  splashFx(e, silent = false) {
+    const { ac } = this,
+      k = clamp((e.v ?? e.vs) / 4, 0.15, 1);
+    if (!silent) this.audio.splash(k);
+    this.jolt = Math.min(1, 0.3 + k);
+    for (let i = 0; i < 46; i++) this.sprayAt(ac, 0.5 + k, 0.8);
+  }
+  /** Một hạt nước bắn sang bên thân máy bay. */
+  sprayAt(ac, k, alpha = 0.5, wide = 0) {
+    const sd = Math.random() < 0.5 ? -1 : 1;
+    _v.set(sd * (1.6 + Math.random() * 1.2) + (Math.random() - 0.5) * wide, 0, (Math.random() - 0.35) * 16).applyQuaternion(ac.quat);
+    const { x, z } = _v,
+      n = Math.hypot(x, z) || 1,
+      out = (3 + Math.random() * 7) * k,
+      sx = Math.cos(ac.d.psi) * sd,
+      sz = Math.sin(ac.d.psi) * sd;
+    this.smoke.emit(ac.pos.x + x, this.waterY + 0.3, ac.pos.z + z, ac.vel.x * 0.5 + sx * out, (2.5 + Math.random() * 6) * k, ac.vel.z * 0.5 + sz * out, {
+      life: 0.8 + Math.random() * 1.1,
+      size: 0.7 + Math.min(1, n / 9) * 0.6,
+      alpha,
+      color: [0.86, 0.9, 0.93],
+    });
   }
   showResult(fn) {
     this.state = 'result';
@@ -1434,7 +1581,7 @@ export class Game {
     const pull = air && ra < 2400 && sink > 1400 + ra * 1.15 && sink > 1500;
     on('pull', 'PULL UP: kéo lên ngay', 'red', pull, 'Pull up! Pull up!', 1.8);
     on('sink', 'SINK RATE: xuống quá nhanh', 'amber', !pull && air && ra < 1200 && sink > 1150 + ra * 0.9, 'Sink rate', 3);
-    on('gear', 'Chưa thả càng', 'red', air && ra < 620 && d.vs < -1 && ac.gearPos < 0.9 && d.ias < 200, 'Too low, gear', 3.2);
+    on('gear', 'Chưa thả càng', 'red', !ac.ditchValves && air && ra < 620 && d.vs < -1 && ac.gearPos < 0.9 && d.ias < 200, 'Too low, gear', 3.2);
     on('bank', 'Nghiêng quá nhiều', 'amber', air && Math.abs(d.phi) > 45 * DEG, 'Bank angle', 3);
     on(
       'cfg',
@@ -1459,6 +1606,17 @@ export class Game {
     on('unst', `CHƯA ỔN ĐỊNH: ${this.unstText}. ${ui.isTouch ? 'Bấm TOGA' : 'Nhấn Home'} để bay lại`, this.unst === 500 ? 'red' : 'amber', bad.length, this.unst === 500 ? 'Unstable. Go around.' : 'Unstable', 6);
     const ob = ac.vel.y < 4 && air && ra > 60 && ra < 1100 ? this.lookAhead() : 0;
     on('terr', 'Chướng ngại phía trước', 'red', ob, 'Terrain ahead. Pull up!', 2.2);
+    // cảnh báo địa hình: chỉ khi mặt đất có đồi núi
+    const tw = this.terrain.on && !ac.ditchValves
+        ? this.taws.update(dt, { ac, ap, ground: this.env.ground, airport: this.airports.nearest(ac.pos.x, ac.pos.z).ap })
+        : NO_TAWS,
+      up = tw.ahead ? tw.ahead.safe.toLocaleString('vi-VN') : '';
+    if (tw.ahead || tw.terrain) this.terrOnNd = true;
+    on('ahead2', `NÚI PHÍA TRƯỚC: kéo lên ngay, lên ${up} ft`, 'red', tw.ahead?.level === 2, 'Terrain ahead. Pull up!', 2.2);
+    on('ahead1', `Núi phía trước: chọn độ cao từ ${up} ft`, 'amber', tw.ahead?.level === 1, 'Terrain ahead', 5);
+    on('close', 'ĐẤT DÂNG NHANH: kéo lên ngay', 'red', tw.terrain && tw.ahead?.level !== 2, tw.terrain === 2 ? 'Terrain. Terrain. Pull up!' : 'Terrain. Terrain.', 2.4);
+    on('low', 'Quá thấp so với mặt đất', 'amber', tw.low && !tw.ahead && !tw.terrain, 'Too low. Terrain.', 3.2);
+    on('dsink', 'Đang chìm sau khi cất cánh: kéo lên', 'amber', tw.sink && !A.has('sink') && !pull, "Don't sink", 3);
     const cfg = A.get('cfg');
     if (cfg && cfg.t > 99.02 && !cfg.rang) {
       cfg.rang = 1;
@@ -1493,6 +1651,7 @@ export class Game {
         ['SEAT BELTS ON', 'green'],
       );
     else L.push(['SEAT BELTS', 'green']);
+    if (ac.ditchValves) R.push(['DITCHING', 'green']);
     if (ac.parkBrake) R.push(['PARK BRK', 'green']);
     if (ac.sys?.apuReady) R.push(['APU AVAIL', 'green']);
     if (ac.surf.spoiler > 0.1) R.push(['SPEED BRK', 'green']);
@@ -1505,16 +1664,23 @@ export class Game {
     const ac = this.ac;
     for (let t = 2; t <= 11; t += 1.5) {
       const h = this.world.heightAt(ac.pos.x + ac.vel.x * t, ac.pos.z + ac.vel.z * t);
-      if (h > 45 && ac.pos.y + ac.vel.y * t < h + 22) return h;
+      if (h > 45 && ac.pos.y + ac.vel.y * t < this.world.groundAt(ac.pos.x + ac.vel.x * t, ac.pos.z + ac.vel.z * t) + h + 22) return h;
     }
     return 0;
   }
 
   effects(dt) {
     const { ac, smoke } = this,
-      d = ac.d;
+      d = ac.d,
+      gy = ac.groundY;
+    smoke.floor = Math.min(0.1, gy + 0.1);
+    this.waterFx(dt);
+    if (ac.crashed && ac.crashWet) {
+      if (Math.random() < dt * 14) this.sprayAt(ac, 0.5, 0.4);
+      return;
+    }
     if (ac.crashed) {
-      const y = Math.max(0, ac.pos.y - 4);
+      const y = Math.max(gy, ac.pos.y - 4);
       if (Math.random() < dt * 26)
         smoke.emit(
           ac.pos.x + (Math.random() - 0.5) * 16,
@@ -1539,7 +1705,7 @@ export class Game {
     if (ac.onGround && this.env.wet && d.gs > 18 && Math.random() < dt * 70)
       for (const g of ac.gear) {
         _v.copy(g.p).applyQuaternion(ac.quat).add(ac.pos);
-        smoke.emit(_v.x, 0.25, _v.z, ac.vel.x * 0.45, 1.4, ac.vel.z * 0.45, {
+        smoke.emit(_v.x, gy + 0.25, _v.z, ac.vel.x * 0.45, 1.4, ac.vel.z * 0.45, {
           life: 0.9,
           size: 0.9,
           alpha: 0.26 * clamp(d.gs / 50, 0, 1),
@@ -1552,7 +1718,7 @@ export class Game {
         _v.set(sd * 6.6, -2.4, -2.5)
           .applyQuaternion(ac.quat)
           .add(ac.pos);
-        smoke.emit(_v.x, Math.max(0.4, _v.y), _v.z, ac.vel.x * 1.12, 1.6, ac.vel.z * 1.12, {
+        smoke.emit(_v.x, Math.max(gy + 0.4, _v.y), _v.z, ac.vel.x * 1.12, 1.6, ac.vel.z * 1.12, {
           life: 1.1,
           size: 1.5,
           alpha: this.env.wet ? 0.32 : 0.07,
@@ -1562,10 +1728,10 @@ export class Game {
     for (const g of ac.gear)
       if (g.skid && d.gs > 8 && Math.random() < dt * 40) {
         _v.copy(g.p).applyQuaternion(ac.quat).add(ac.pos);
-        smoke.emit(_v.x, 0.2, _v.z, ac.vel.x * 0.3, 0.6, ac.vel.z * 0.3, { life: 1.2, size: 0.7, alpha: 0.35 });
+        smoke.emit(_v.x, gy + 0.2, _v.z, ac.vel.x * 0.3, 0.6, ac.vel.z * 0.3, { life: 1.2, size: 0.7, alpha: 0.35 });
       }
     if (ac.scraping && Math.random() < dt * 60)
-      smoke.emit(ac.pos.x, 0.3, ac.pos.z, ac.vel.x * 0.6, 1.5, ac.vel.z * 0.6, {
+      smoke.emit(ac.pos.x, gy + 0.3, ac.pos.z, ac.vel.x * 0.6, 1.5, ac.vel.z * 0.6, {
         life: 0.5,
         size: 0.8,
         alpha: 0.9,
@@ -1573,9 +1739,34 @@ export class Game {
         glow: 1,
       });
   }
+  /** Vệt sóng, bọt nước, và mặt nước che phần thân chìm. */
+  waterFx(dt) {
+    const { ac, wake } = this,
+      w = ac.pos.y - ac.groundY < 40 ? this.water.at(ac.pos.x, ac.pos.z) : null;
+    if (w) this.waterY = w.y;
+    wake.update(dt, ac.pos, w ? w.y : null);
+    if (!w || !ac.afloat || ac.crashed) return;
+    const gs = Math.hypot(ac.vel.x, ac.vel.z);
+    for (let n = dt * 110 * ac.spray; n > 0; n--) if (Math.random() < n) this.sprayAt(ac, 0.4 + ac.spray * 0.8);
+    this.wakeLeft = (this.wakeLeft || 0) + Math.min(gs, 60) * dt;
+    const gap = this.opt.quality === 'low' ? 6.5 : 3.2; // máy yếu thì rải bọt thưa hơn
+    while (this.wakeLeft > gap) {
+      this.wakeLeft -= gap;
+      const k = clamp(gs / 30, 0.15, 1);
+      for (const sx of [-5.6, 0, 5.6]) {
+        _v.set(sx + (Math.random() - 0.5) * 2, 0, sx ? -1 : 12 * Math.random()).applyQuaternion(ac.quat);
+        wake.emit(ac.pos.x + _v.x, w.y + 0.05, ac.pos.z + _v.z, { life: 6 + 6 * k, size: 1.6 + k * 0.9, alpha: 0.7 * k });
+      }
+    }
+  }
   boom() {
+    if (this.ac.crashWet) {
+      this.waterY ??= this.ac.groundY;
+      for (let i = 0; i < 220; i++) this.sprayAt(this.ac, 0.4 + Math.random() * 2, 0.85, 26);
+      return;
+    }
     const p = this.ac.pos,
-      y = Math.max(0, p.y - 4);
+      y = Math.max(this.ac.groundY, p.y - 4);
     for (let i = 0; i < 70; i++) {
       const a = Math.random() * 6.28,
         v = Math.random() * 22;
@@ -1688,15 +1879,17 @@ export class Game {
           const f = _v.copy(ac.vel).setY(0);
           if (f.lengthSq() < 4) f.set(Math.sin(d.psi), 0, -Math.cos(d.psi));
           f.normalize();
-          const ah = 60 + sp * 4.2,
+          const low = this.vPos.y - this.world.groundAt(this.vPos.x, this.vPos.z) < 60,
+            ah = 60 + sp * 4.2,
             sd = (Math.random() < 0.5 ? -1 : 1) * (34 + Math.random() * 26);
           this.flybyPos = new THREE.Vector3(
             this.vPos.x + f.x * ah - f.z * sd,
-            Math.max(2.2, this.vPos.y + ac.vel.y * 4 + (ac.onGround || this.vPos.y < 60 ? 0 : (Math.random() - 0.6) * 26)),
+            this.vPos.y + ac.vel.y * 4 + (ac.onGround || low ? 0 : (Math.random() - 0.6) * 26),
             this.vPos.z + f.z * ah + f.x * sd,
           );
-          if (this.vPos.y < 60) this.flybyPos.y = 2.4;
-          this.flybyPos.y = Math.max(this.flybyPos.y, this.world.heightAt(this.flybyPos.x, this.flybyPos.z) + 3);
+          const gy = this.world.groundAt(this.flybyPos.x, this.flybyPos.z);
+          this.flybyPos.y = low ? gy + 2.4 : Math.max(gy + 2.2, this.flybyPos.y);
+          this.flybyPos.y = Math.max(this.flybyPos.y, gy + this.world.heightAt(this.flybyPos.x, this.flybyPos.z) + 3);
           this.cut = true;
         }
         _v.copy(this.flybyPos);
@@ -1722,7 +1915,7 @@ export class Game {
       cam.near = 1;
       cam.fov = 48;
       _v.set(Math.sin(yaw) * Math.cos(el) * r, Math.sin(el) * r + 2.5, -Math.cos(yaw) * Math.cos(el) * r).add(this.vPos);
-      _v.y = Math.max(_v.y, 1.3);
+      _v.y = Math.max(_v.y, this.world.groundAt(_v.x, _v.z) + 1.3);
       cam.position.copy(_v);
       _v2.copy(this.vPos).setY(this.vPos.y + 3.2);
       cam.lookAt(_v2);
@@ -1843,9 +2036,10 @@ export class Game {
     }
     this.smoke.mat.uniforms.uH.value = hp;
     world.update(cam, q, this.wind, h);
+    this.lakes?.place(cam.position);
     this.rain.update(dt, this.weather.rain, this.wind.vec, this.camVel);
     this.frameN = (this.frameN || 0) + 1;
-    atmo.updateShadows(this.vPos, _v.copy(cam.position).setY(0), 1300, {
+    atmo.updateShadows(this.vPos, _v.copy(cam.position).setY(world.groundAt(cam.position.x, cam.position.z)), 1300, {
       wide: q.wide,
       minGap: q.wideEvery || 3,
       frame: this.frameN,
@@ -1858,6 +2052,7 @@ export class Game {
       wind: this.wind,
       msgs: this.msgs,
       ndRange: this.ndRange,
+      terr: this.terrain.on && this.terrOnNd ? this.env.ground : null,
       master: this.master,
       livery: LIVERIES[this.opt.livery] || LIVERIES.hcmut,
       lit: (id) => this.switchLit(id),

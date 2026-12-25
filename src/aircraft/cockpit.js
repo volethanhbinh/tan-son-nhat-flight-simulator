@@ -397,7 +397,7 @@ export class Cockpit {
     const pb = this.add(new THREE.BoxGeometry(2.7, 0.56, 0.04), M.panel, { parent: pn });
     pb.position.set(0, -0.085, -0.022);
     const pfd = (q, s) => drawPFD(q, s.ac, s.ap),
-      nd = (q, s) => drawND(q, s.ac, s.ap, s.wind, s.ndRange);
+      nd = (q, s) => drawND(q, s.ac, s.ap, s.wind, s.ndRange, s.terr);
     const du = (x, y, sz, fn, rate, share) => {
       const b = this.add(new THREE.BoxGeometry(sz + 0.034, sz + 0.04, 0.022), M.dark, { parent: pn, cast: false });
       b.position.set(x, y, 0.004);
@@ -483,6 +483,36 @@ export class Cockpit {
           tx.needsUpdate = true;
         },
       });
+    }
+    // nút địa hình trên ND, đặt cạnh màn hình ND của cơ trưởng
+    {
+      const o = this.add(new THREE.BoxGeometry(0.044, 0.034, 0.012), M.dark, { parent: pn, cast: false });
+      o.position.set(-0.235, -0.032, 0.005);
+      const [cv, q] = canvas(128, 96),
+        tx = canvasTex(cv, { aniso: 8 }),
+        mat = new THREE.MeshBasicMaterial({ map: tx }),
+        f = this.add(new THREE.PlaneGeometry(0.04, 0.03), mat, { parent: o, cast: false });
+      f.position.z = 0.0065;
+      let last = null;
+      this.labels.push({
+        mat,
+        draw: (s) => {
+          const on = !!s.terr;
+          if (on === last) return;
+          last = on;
+          q.fillStyle = '#17191c';
+          q.fillRect(0, 0, 128, 96);
+          q.fillStyle = '#e8ebed';
+          q.font = 'bold 27px Arial';
+          q.textAlign = 'center';
+          q.fillText('TERR', 64, 30);
+          q.fillText('ON ND', 64, 58);
+          q.fillStyle = on ? '#2dff62' : '#22302a';
+          q.fillRect(24, 72, 80, 13);
+          tx.needsUpdate = true;
+        },
+      });
+      this.hit(o, 'Địa hình trên ND (8)', 'terr');
     }
     // cần càng
     const gp = this.add(new THREE.BoxGeometry(0.13, 0.3, 0.012), M.dark, { parent: pn, cast: false });

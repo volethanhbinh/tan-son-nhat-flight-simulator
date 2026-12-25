@@ -13,7 +13,7 @@ const HIGH = 9800, // ft MSL: dưới mức này chưa tua khi đang leo
  */
 export function warpBlock({ ac, ap, alerts = 0, stick = false, dist = Infinity }) {
   const d = ac.d;
-  if (ac.crashed || ac.onGround) return 'Chỉ tua được khi đang bay';
+  if (ac.crashed || ac.onGround || ac.afloat) return 'Chỉ tua được khi đang bay';
   if (alerts) return 'đang có cảnh báo';
   if (stick) return 'bạn đang cầm lái';
   if (!ap.engaged || !ap.athr) return 'cần bật autopilot (Z) và ga tự động (T)';

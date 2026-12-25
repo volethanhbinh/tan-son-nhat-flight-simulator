@@ -221,7 +221,8 @@ body[data-touch] #coach { top: 72px; width: min(255px, 40vw); padding: 6px 10px 
 body[data-touch] #caption { bottom: 14px; font-size: 12.5px; max-width: 30vw; } body[data-touch] #alerts { font-size: 15px; top: 40%; }
 @media (orientation: landscape) and (max-width: 820px) { body[data-touch] #strip { left: 154px; transform: none; } }
 @media (orientation: portrait) { body[data-touch] #strip { top: 54px; } body[data-touch] #sys { top: 106px; } body[data-touch] #coach { top: 106px; width: 52vw; } body[data-touch] #flow { left: 8px; right: 8px; top: 222px; width: auto; } body[data-touch] #apbox { top: auto; bottom: 170px; } body[data-touch] #cellIls { display: none; } body[data-touch] .tbtns { bottom: 200px; right: 12px; } body[data-touch] #caption { bottom: 260px; max-width: 80vw; } }
-@media (max-width: 1080px) { body:not([data-touch]) #strip { bottom: 218px; left: 12px; transform: none; } body:not([data-touch]) .cell { min-width: 0; padding: 6px 10px 7px; } body:not([data-touch]) .cell b { font-size: 19px; } body:not([data-touch]) #caption { bottom: 290px; } }
+@media (max-width: 1080px) { body:not([data-touch]) #strip { bottom: 316px; left: 12px; transform: none; } body:not([data-touch]) .cell { min-width: 0; padding: 6px 10px 7px; } body:not([data-touch]) .cell b { font-size: 19px; } body:not([data-touch]) #caption { bottom: 290px; } }
+@media (max-width: 1080px) and (max-height: 640px) { body:not([data-touch]) #strip { bottom: 218px; } }
 @media (max-width: 620px) { .opts { grid-template-columns: 1fr; } .seg { flex-wrap: wrap; } }
 @media (max-height: 760px) { .mission { padding: 7px 12px 7px 14px; } .mission b { font-size: 15px; } .mission span { font-size: 12.5px; } .opts { gap: 8px 18px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

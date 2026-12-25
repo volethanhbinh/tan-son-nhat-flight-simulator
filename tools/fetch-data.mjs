@@ -74,7 +74,7 @@ const A = area.airport,
   AB = area.airportBuildings;
 await overpass(
   'airport',
-  `(nwr["aeroway"](${A});nwr["building"](${AB});way["highway"="service"](${AB}););out geom;`,
+  `(nwr["aeroway"](${A});nwr["man_made"="tower"]["tower:type"="aircraft_control"](${A});nwr["building"](${AB});way["highway"="service"](${AB}););out geom;`,
 );
 const HW = '["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street)(_link)?$"]';
 const { s: S, n: N, w: W, e: E } = area.city;

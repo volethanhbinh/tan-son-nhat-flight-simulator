@@ -85,6 +85,37 @@ function segDist(x, z, a, b) {
   return [Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t), a[0] + dx * t, a[1] + dz * t, dx, dz];
 }
 
+/** Ghép các đoạn của một relation thành vòng kín. */
+const joinRings = (members, role) => {
+  const w = members.filter((m) => m.geometry && (m.role || 'outer') === role).map((m) => L(m.geometry)),
+    out = [];
+  while (w.length) {
+    let c = w.pop();
+    for (let go = true; go;) {
+      go = false;
+      if (Math.hypot(c[0][0] - c.at(-1)[0], c[0][1] - c.at(-1)[1]) < 0.5) break;
+      for (let i = 0; i < w.length; i++) {
+        const s = w[i],
+          e2 = c.at(-1);
+        if (Math.hypot(s[0][0] - e2[0], s[0][1] - e2[1]) < 0.5) {
+          c = c.concat(s.slice(1));
+          w.splice(i, 1);
+          go = true;
+          break;
+        }
+        if (Math.hypot(s.at(-1)[0] - e2[0], s.at(-1)[1] - e2[1]) < 0.5) {
+          c = c.concat(s.slice(0, -1).reverse());
+          w.splice(i, 1);
+          go = true;
+          break;
+        }
+      }
+    }
+    if (c.length > 3) out.push(open(c));
+  }
+  return out;
+};
+
 // ================= SÂN BAY =================
 const ap = load('airport');
 const A = (k) => ap.filter((e) => e.tags?.aeroway === k);
@@ -98,7 +129,8 @@ const taxi = [...A('taxiway'), ...A('taxilane')]
 const aprons = A('apron')
   .filter((e) => e.geometry && e.tags.surface !== 'ground')
   .map((e) => R1(open(L(e.geometry))));
-const boundary = R1(open(L(A('aerodrome').find((e) => e.geometry).geometry)));
+const field = A('aerodrome').find((e) => e.geometry || e.members);
+const boundary = R1(field.geometry ? open(L(field.geometry)) : joinRings(field.members, 'outer').sort((p, q) => Math.abs(area(q)) - Math.abs(area(p)))[0]);
 const terminals = A('terminal')
   .filter((e) => e.geometry)
   .map((e) => ({
@@ -111,7 +143,8 @@ const terminals = A('terminal')
 const hangars = A('hangar')
   .filter((e) => e.geometry)
   .map((e) => R1(open(L(e.geometry))));
-const tw = A('tower')[0];
+// có nơi đài chỉ huy chỉ được ghi là man_made=tower
+const tw = A('tower')[0] || ap.find((e) => e.geometry && e.tags?.['tower:type'] === 'aircraft_control');
 const tower = tw ? centroid(open(L(tw.geometry))).map(r1) : null;
 const bridges = A('jet_bridge')
   .filter((e) => e.geometry)
@@ -286,36 +319,7 @@ const wEls = load('water'),
 for (const e of wEls) {
   if (e.type === 'way' && e.geometry?.length > 3) rings.push({ o: [open(L(e.geometry))], h: [] });
   if (e.type === 'relation') {
-    const join = (role) => {
-      const w = e.members.filter((m) => m.geometry && (m.role || 'outer') === role).map((m) => L(m.geometry)),
-        out = [];
-      while (w.length) {
-        let c = w.pop();
-        for (let go = true; go;) {
-          go = false;
-          if (Math.hypot(c[0][0] - c.at(-1)[0], c[0][1] - c.at(-1)[1]) < 0.5) break;
-          for (let i = 0; i < w.length; i++) {
-            const s = w[i],
-              e2 = c.at(-1);
-            if (Math.hypot(s[0][0] - e2[0], s[0][1] - e2[1]) < 0.5) {
-              c = c.concat(s.slice(1));
-              w.splice(i, 1);
-              go = true;
-              break;
-            }
-            if (Math.hypot(s.at(-1)[0] - e2[0], s.at(-1)[1] - e2[1]) < 0.5) {
-              c = c.concat(s.slice(0, -1).reverse());
-              w.splice(i, 1);
-              go = true;
-              break;
-            }
-          }
-        }
-        if (c.length > 3) out.push(open(c));
-      }
-      return out;
-    };
-    rings.push({ o: join('outer'), h: join('inner') });
+    rings.push({ o: joinRings(e.members, 'outer'), h: joinRings(e.members, 'inner') });
   }
 }
 const wv = [],

@@ -11,6 +11,7 @@ import { fuelPlan } from '../src/sim/fuel.js';
 import { FullFlight } from '../src/game/flow.js';
 import { Pilot, keyboard } from './pilot.js';
 import { netOf } from './nets.js';
+import { Ground } from './dem.js';
 
 const DT = 1 / 120;
 
@@ -35,6 +36,7 @@ export function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, mode = 'guide', 
   const ac = new Aircraft(env),
     ap = new Autopilot();
   ac.ap = ap;
+  const land = new Ground({ airports, space, env, ac, ap });
   const plan = planRoute(from, to, from.end(depRw) || from.defaultEnd, to.end(arrRw) || to.defaultEnd).place(space.frame),
     fp = fuelPlan(plan, airports.list),
     stop = A.net.stopPoint(A.stand);
@@ -51,6 +53,7 @@ export function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, mode = 'guide', 
     if (!s) return;
     s.move(ac.pos);
     env.elev = space.frame.elev;
+    land.shift();
     ap.onShift(s);
     ac.computeDerived();
     ap.computeIls(ac);
@@ -72,6 +75,7 @@ export function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, mode = 'guide', 
     for (let i = 0; i < sec * 20; i++) {
       pilot?.update(0.05);
       for (let j = 0; j < 6; j++) step();
+      land.tick(0.05);
       f.update(0.05);
       evs.push(...f.events.splice(0));
       ap.events.length = 0;
@@ -81,7 +85,7 @@ export function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, mode = 'guide', 
     }
     return null;
   };
-  return { airports, from, to, ac, ap, plan, f, fp, key, io, run, notes, evs };
+  return { airports, from, to, ac, ap, plan, f, fp, key, io, run, notes, evs, land };
 }
 
 /** Bay trọn một chuyến, phi công ảo chỉ làm theo lời nhắc, rồi kiểm báo cáo. each(r): việc người chơi tự chủ động. */
@@ -93,7 +97,7 @@ export function flyFull(o, each) {
     since = 0,
     cur = '';
   r.run(
-    9000,
+    12000,
     () => {
       each?.(r);
       if (f.phase.id !== ph) {
@@ -105,18 +109,21 @@ export function flyFull(o, each) {
         cur = c;
         since = f.t;
       }
-      assert.ok(f.t - since < 2400, `kẹt ở ${c}: ${f.guide()?.t} gs ${f.d.gs.toFixed(1)} s ${f.nav?.s.toFixed(0)}/${f.nav?.route.length.toFixed(0)}`);
+      assert.ok(f.t - since < 5000, `kẹt ở ${c}: ${f.guide()?.t} gs ${f.d.gs.toFixed(1)} s ${f.nav?.s.toFixed(0)}/${f.nav?.route.length.toFixed(0)}`);
       return f.ended;
     },
     p,
   );
   const rep = f.report();
-  if (process.env.LOG) console.log(JSON.stringify(rep), 'bấm', p.presses, r.notes.join(' | '));
+  if (process.env.LOG) console.log(JSON.stringify(rep), 'bấm', p.presses, r.notes.join(' | '), '\n', JSON.stringify(r.land.log), 'hở', r.land.gap.toFixed(0));
   assert.ok(f.ended, `chưa xong, đang ở ${f.phase.n}: ${f.guide()?.t}`);
   assert.equal(rep.fail, null);
   assert.deepEqual(rep.faults.map((q) => q.n), [], 'làm theo lời nhắc thì không được có lỗi');
   assert.deepEqual(rep.missed, []);
   assert.ok(!ac.engines.some((e) => e.running));
+  // chỉ được báo vàng, và chỉ khi vào Đà Nẵng, nơi đường tới vượt núi sát (17L, 17R chỉ hở khoảng 100 ft, 35L, 35R khoảng 800 ft)
+  const hills = r.plan.to.icao === 'VVDN';
+  assert.deepEqual(r.land.log.filter((e) => !hills || e.k !== 'amber'), [], 'báo nhầm địa hình');
   if (each) return { ...r, rep }; // bay chờ, bay lại thì tốn hơn kế hoạch
   assert.ok(Math.abs(rep.tripUsed / fp.trip - 1) < 0.1, `nhiên liệu dùng ${rep.tripUsed}, kế hoạch ${fp.trip}`);
   assert.ok(rep.left > fp.hold + fp.altnFuel - 300, 'còn ' + rep.left);

@@ -488,13 +488,74 @@ export function drawPFD(g, ac, ap) {
   }
 }
 
+// ---------- Địa hình trên ND ----------
+const TERR = { w: 88, h: 60, t: -1e9, cv: null, key: '' }; // mỗi ô khoảng 1/88 bề ngang màn hình
+/** Màu theo độ cao của đất so với máy bay (ft), như EGPWS: đỏ, vàng, xanh; đất thấp hơn 2.000 ft thì để trống. */
+export function terrainColour(rel, gearDown) {
+  if (rel > 2000) return [255, 40, 30, 255];
+  if (rel > 1000) return [240, 190, 20, 255];
+  if (rel > (gearDown ? -250 : -500)) return [215, 170, 20, 165];
+  if (rel > -1000) return [30, 190, 60, 215];
+  if (rel > -2000) return [30, 170, 55, 110];
+  return [0, 0, 0, 0];
+}
+/** Vẽ lại ảnh địa hình khoảng một lần mỗi giây; giữa hai lần thì chỉ dịch và xoay theo máy bay. */
+function drawTerrain(g, ac, ground, range, px, field) {
+  const T = TERR,
+    now = performance.now(),
+    d = ac.d,
+    key = range + '|' + ac.env.elev;
+  if (!T.cv) {
+    T.cv = document.createElement('canvas');
+    T.cv.width = T.w;
+    T.cv.height = T.h;
+    T.g = T.cv.getContext('2d');
+    T.img = T.g.createImageData(T.w, T.h);
+  }
+  const W = (2.35 * range * NM) / T.w; // bề ngang một ô (m); ảnh phủ phía trước và một ít phía sau
+  if (now - T.t > 1000 || T.key !== key || Math.hypot(ac.pos.x - T.x, ac.pos.z - T.z) > range * 400) {
+    Object.assign(T, { t: now, key, x: ac.pos.x, z: ac.pos.z, psi: d.psi });
+    const s = Math.sin(d.psi),
+      c = Math.cos(d.psi),
+      px8 = T.img.data;
+    for (let j = 0, k = 0; j < T.h; j++)
+      for (let i = 0; i < T.w; i++, k += 4) {
+        const r = (i + 0.5 - T.w / 2) * W,
+          f = (T.h * 0.86 - j - 0.5) * W,
+          y = ground(ac.pos.x + s * f + c * r, ac.pos.z - c * f + s * r),
+          col = (y - field) / FT < 400 ? [0, 0, 0, 0] : terrainColour((y - ac.pos.y) / FT, ac.gearPos > 0.5); // đất ngang tầm sân bay thì không vẽ
+        // ô bàn cờ thưa cho giống màn hình thật
+        const dot = (i + j) & 1 ? 1 : 0.55;
+        px8[k] = col[0] * dot;
+        px8[k + 1] = col[1] * dot;
+        px8[k + 2] = col[2] * dot;
+        px8[k + 3] = col[3];
+      }
+    T.g.putImageData(T.img, 0, 0);
+  }
+  g.save();
+  g.imageSmoothingEnabled = false;
+  g.beginPath();
+  g.arc(0, 0, R_ND, Math.PI * 1.08, Math.PI * 1.92);
+  g.lineTo(0, 60);
+  g.closePath();
+  g.clip();
+  g.rotate(-d.psi);
+  g.translate((T.x - ac.pos.x) * px, (T.z - ac.pos.z) * px);
+  g.rotate(T.psi);
+  g.globalAlpha = 0.8;
+  g.drawImage(T.cv, (-T.w / 2) * W * px, -T.h * 0.86 * W * px, T.w * W * px, T.h * W * px);
+  g.restore();
+}
+const R_ND = 310;
+
 /** Navigation Display chế độ ARC. Đường băng và điểm mốc lấy theo sân bay của đường băng đang chọn. */
-export function drawND(g, ac, ap, wind, range = 10) {
+export function drawND(g, ac, ap, wind, range = 10, terr = null) {
   const d = ac.d,
     W = 512,
     cx = 256,
     cy = 400,
-    R = 310,
+    R = R_ND,
     px = R / (range * NM),
     site = ap.runway?.airport;
   g.fillStyle = '#05070a';
@@ -504,6 +565,7 @@ export function drawND(g, ac, ap, wind, range = 10) {
   g.rect(0, 70, W, 380);
   g.clip();
   g.translate(cx, cy);
+  if (terr) drawTerrain(g, ac, terr, range, px, site?.off.y ?? 0);
   g.strokeStyle = '#9aa0a3';
   g.lineWidth = 1.5;
   g.setLineDash([9, 9]);
@@ -633,6 +695,7 @@ export function drawND(g, ac, ap, wind, range = 10) {
     [0.5, 1],
   ])
     text(g, range * f, cx + s * R * f * 0.97, cy - R * f * 0.2, C.cyan, s < 0 ? 'right' : 'left', 16);
+  if (terr) text(g, 'TERR', 500, 440, C.cyan, 'right', 18);
   // góc trên trái: GS/TAS/gió
   text(g, 'GS', 10, 20, C.white, 'left', 17);
   text(g, pad(d.gs / KT, 3), 38, 20, C.green, 'left', 20);

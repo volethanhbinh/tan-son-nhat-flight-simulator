@@ -25,6 +25,7 @@ export const U = {
   uNight: { value: 0 },
   uWet: { value: 0 },
   uTime: { value: 0 },
+  uLift: { value: 0 }, // lớp phủ mặt đất được kéo gần mắt thêm chừng này (tỉ lệ khoảng cách) khi xét độ sâu; 0: mặt đất phẳng
   uLightMap: { value: null },
   uCityMap: { value: null },
   uLightning: { value: 0 },
@@ -116,9 +117,13 @@ function buildLightsChunk() {
   return src.slice(0, a) + DIR_BLOCK + src.slice(b);
 }
 
+/** Lớp phủ mặt đất: giữ nguyên chỗ trên màn hình, chỉ kéo độ sâu về phía mắt để không lẫn với mặt đất bên dưới. */
+export const LIFT_VERT = 'gl_Position = projectionMatrix*vec4(mvPosition.xyz*(1.-uLift),1.);\n';
+
 /**
  * Gắn khí quyển, bóng mây, đèn đêm vào một vật liệu chuẩn của three.
  * Trong mã của vật liệu, lXZ là toạ độ ngang quanh sân bay (không đổi khi dời gốc).
+ * height: biểu thức độ cao so với mặt đất tại chỗ, để ánh đèn đường tắt dần khi lên cao.
  * opts: { vPars, vBegin, fPars, fColor (sửa diffuseColor), fRough, fEmissive, night: cường độ bản đồ đèn, fog: bool, key }
  */
 export function patch(mat, opts = {}) {
@@ -138,12 +143,13 @@ export function patch(mat, opts = {}) {
     night = 1,
     fog = true,
     key = '',
+    height = 'vWPos.y-uBase.y',
   } = opts;
   lightsChunk ||= buildLightsChunk();
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, uniforms);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\n${vPars}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uLift;\n${vPars}`)
       .replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
@@ -153,7 +159,7 @@ ${vNormal}`,
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
-        { vec4 wp_ = vec4(transformed,1.);
+        ${mat.userData.layer ? LIFT_VERT : ''}{ vec4 wp_ = vec4(transformed,1.);
         #ifdef USE_INSTANCING
           wp_ = instanceMatrix*wp_;
         #endif
@@ -175,7 +181,7 @@ ${vNormal}`,
           night > 0
             ? `if(uNight>0.01){
           vec2 la = lXZ/5200.+.5, lc = lXZ/24000.+.5;
-          float hf = exp(-max(vWPos.y-uBase.y,0.)/26.);
+          float hf = exp(-max(${height},0.)/26.);
           vec3 lm = vec3(0.);
           if(all(greaterThan(la,vec2(0.)))&&all(lessThan(la,vec2(1.)))) lm += texture2D(uLightMap,vec2(la.x,1.-la.y)).rgb*vec3(1.,.9,.72)*2.0;
           if(all(greaterThan(lc,vec2(0.)))&&all(lessThan(lc,vec2(1.)))) lm += texture2D(uCityMap,vec2(lc.x,1.-lc.y)).rgb*1.1;
@@ -203,8 +209,9 @@ ${vNormal}`,
     fEmissive.length,
     fNormal.length,
     fFinal.length,
+    height,
   ].join('|');
-  mat.customProgramCacheKey = () => k;
+  mat.customProgramCacheKey = () => k + (mat.userData.layer ? '|l' : '');
   mat.ownUniforms = uniforms; // để giải phóng ảnh riêng của vật liệu
   return mat;
 }
@@ -581,8 +588,8 @@ export class Atmosphere {
     const mustNow = force || Number.isNaN(w.x) || sunMoved;
     const dirty = mustNow || gridMoved || focusMoved || moverChanged;
     if (!dirty || (!mustNow && frame - w.frame < minGap)) return false;
-    s1.target.position.set(cx, 0, cz);
-    s1.position.set(cx, 0, cz).addScaledVector(L, 2400);
+    s1.target.position.set(cx, center.y, cz);
+    s1.position.set(cx, center.y, cz).addScaledVector(L, 2400);
     s1.target.updateMatrixWorld();
     s1.updateMatrixWorld();
     s1.shadow.needsUpdate = true;

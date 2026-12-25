@@ -104,7 +104,7 @@ export const overheadPanel = () =>
     ...row(272, 118, [
       { t: 'CALLS', dead: ['MECH', 'FWD', 'AFT'] },
       { t: 'HYD', dead: ['ENG 1', 'PTU', 'ENG 2'] },
-      { t: 'CABIN PRESS', dead: ['MODE SEL', 'DITCH'] },
+      { t: 'RCDR', dead: ['GND CTL', 'CVR TEST'] },
     ]),
     ...row(402, 118, [
       { t: 'WIPER', dead: ['SLOW', 'FAST'] },
@@ -115,6 +115,7 @@ export const overheadPanel = () =>
       { t: 'ADIRS', sw: [['adirs', 'NAV', 'ADIRS: dẫn đường']] },
       { t: 'FUEL', sw: [['pumps', 'PUMPS', 'Bơm nhiên liệu']] },
       { t: 'AIR COND', sw: [['bleed', 'APU BLEED', 'Khí nén APU']], dead: ['PACK 1', 'PACK 2'] },
+      { t: 'CABIN PRESS', sw: [['ditch', 'DITCHING', 'DITCHING: đóng các van dưới bụng, tắt cảnh báo địa hình và càng']] },
     ]),
     ...row(694, 150, [
       { t: 'ELEC', sw: [['bat', 'BAT', 'Pin'], ['ext', 'EXT PWR', 'Điện mặt đất']] }, // prettier-ignore

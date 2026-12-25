@@ -604,7 +604,7 @@ export class UI {
     g.append(s);
     $('rTitle').textContent = r.title;
     const flt = r.callsign ? `${r.callsign}${r.reg ? ` (${r.reg})` : ''} · ` : '';
-    $('rText').textContent = `${r.text} ${flt}Đường băng ${r.rw}.`;
+    $('rText').textContent = `${r.text} ${flt}${r.wet ? r.where : `Đường băng ${r.rw}`}.`;
     $('rTable').replaceChildren(
       ...r.items.map((i) => {
         const tr = document.createElement('tr'),
@@ -618,6 +618,7 @@ export class UI {
       }),
     );
     $('rContinue').hidden = false;
+    $('rContinue').textContent = r.wet ? 'Ở lại trên nước' : 'Bay tiếp';
     $('rReplay').textContent = 'Xem lại hạ cánh';
     $('rPhoto').hidden = false;
     this.openResult();
@@ -720,7 +721,7 @@ export class UI {
     this.el.dataset.state = 'result';
     $('replay').hidden = true;
     $('hud').hidden = false;
-    if (this.g.flow) this.flight.openReport();
+    if (this.g.flow && !this.g.result?.wet && !this.g.ac.crashed) this.flight.openReport();
     else this.openResult();
   }
   syncReplay() {
@@ -734,7 +735,7 @@ export class UI {
     const { t0, t1, crash } = r.clip,
       d = this.g.ac.d,
       rel = r.rel,
-      what = crash ? 'va chạm' : 'chạm đất',
+      what = crash ? 'va chạm' : this.g.result?.wet ? 'chạm nước' : 'chạm đất',
       sec = Math.abs(rel).toFixed(1).replace('.', ',');
     if (document.activeElement !== $('rpSeek')) $('rpSeek').value = ((r.t - t0) / (t1 - t0)) * 1000;
     this.set(
@@ -742,7 +743,9 @@ export class UI {
       Math.abs(rel) < 0.12
         ? crash
           ? 'Va chạm'
-          : 'Chạm đất'
+          : this.g.result?.wet
+            ? 'Chạm nước'
+            : 'Chạm đất'
         : rel < 0
           ? `${sec} giây trước khi ${what}`
           : `${sec} giây sau khi ${what}`,

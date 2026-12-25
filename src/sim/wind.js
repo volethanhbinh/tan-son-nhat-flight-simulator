@@ -27,6 +27,10 @@ export class Wind {
   along(agl, course) {
     return -Math.cos(this.dirDeg * DEG - course) * this.speedAt(agl);
   }
+  /** Góc phải quay mũi vào gió (rad, cộng vào course) để đường bay trùng hướng course. */
+  crab(agl, course, tas) {
+    return -Math.asin(clamp((Math.sin(this.dirDeg * DEG + Math.PI - course) * this.speedAt(agl)) / Math.max(tas, 60), -0.4, 0.4));
+  }
   /** agl: mét trên mặt đất. Trả về vector gió (m/s, chiều thổi TỚI) trong hệ thế giới. */
   update(dt, agl, tas) {
     const h = clamp(agl, 2, 12000);

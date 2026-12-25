@@ -1047,7 +1047,7 @@ function groundVehicles(world, data, r) {
 }
 
 /** Đèn đường thành phố (chỉ hiện ban đêm). */
-export function streetLamps(lists, set) {
+export function streetLamps(lists, set, yAt = null) {
   const r = rng(88);
   lists.forEach((l, c) => {
     const step = [42, 40, 42, 48, 70][c],
@@ -1057,15 +1057,11 @@ export function streetLamps(lists, set) {
         const [a, b] = [p[i - 1], p[i]],
           len = Math.hypot(b[0] - a[0], b[1] - a[1]);
         if (c === 4 && Math.hypot(a[0], a[1]) > 9000) continue;
-        for (let t = r() * step; t < len; t += step)
-          set.add(
-            a[0] + ((b[0] - a[0]) * t) / len,
-            c === 4 ? 6 : 10,
-            a[1] + ((b[1] - a[1]) * t) / len,
-            col,
-            c === 4 ? 0.34 : 0.62,
-            5,
-          );
+        for (let t = r() * step; t < len; t += step) {
+          const x = a[0] + ((b[0] - a[0]) * t) / len,
+            z = a[1] + ((b[1] - a[1]) * t) / len;
+          set.add(x, (c === 4 ? 6 : 10) + (yAt ? yAt(x, z) : 0), z, col, c === 4 ? 0.34 : 0.62, 5);
+        }
       }
   });
 }

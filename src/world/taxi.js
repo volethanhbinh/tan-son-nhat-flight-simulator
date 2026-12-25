@@ -287,7 +287,7 @@ export class TaxiNet {
   }
 
   /**
-   * Tìm đường. starts: [{ from, to, cost }] các cạnh có hướng để xuất phát. done(i, j) -> chi phí thêm nếu dừng được
+   * Tìm đường. starts: [{ from, to, cost }] các cạnh có hướng để xuất phát. done(i, j, bend) -> chi phí thêm nếu dừng được
    * khi đi theo cạnh i -> j, hoặc null. Trả về danh sách nút, hoặc null.
    */
   search(starts, done) {
@@ -317,7 +317,7 @@ export class TaxiNet {
       closed.add(k);
       const i = Math.floor(k / n),
         j = k % n,
-        extra = done(i, j);
+        extra = done(i, j, (dir) => this.bend(k, prev, dir));
       if (extra !== null && (!best || c + extra < best.c)) best = { c: c + extra, k };
       const h = brg(this.N[i], this.N[j]);
       for (const [m, e] of this.E[j]) {
@@ -325,7 +325,7 @@ export class TaxiNet {
         const q = j * n + m;
         if (closed.has(q)) continue;
         const t = Math.abs(wrapPi(brg(this.N[j], this.N[m]) - h)) / DEG;
-        if (t > 125) continue; // quay gập lại: máy bay không làm được
+        if (t > 125 || this.bend(k, prev, brg(this.N[j], this.N[m])) > 135) continue; // quay gập lại: máy bay không làm được
         const v = c + e.d * (e.rw ? 4 : 1) + (t > 12 ? t * 0.6 : 0) + (t > 75 ? (t - 75) * 6 : 0);
         if (v < (cost.get(q) ?? Infinity)) {
           cost.set(q, v);
@@ -338,6 +338,19 @@ export class TaxiNet {
     const path = [best.k % n];
     for (let k = best.k; k !== undefined; k = prev.get(k)) path.unshift(Math.floor(k / n));
     return { path, cost: best.c };
+  }
+  /** Góc cua lớn nhất (độ) giữa hướng sắp đi và các đoạn đã đi trong 45 m gần nhất. */
+  bend(k, prev, out) {
+    const n = this.N.length;
+    let len = 0,
+      most = 0;
+    for (let q = k; q !== undefined && len < 45; q = prev.get(q)) {
+      const a = this.N[Math.floor(q / n)],
+        b = this.N[q % n];
+      most = Math.max(most, Math.abs(wrapPi(out - brg(a, b))) / DEG);
+      len += H(b[0] - a[0], b[1] - a[1]);
+    }
+    return most;
   }
   /** Các cạnh nằm phía trước máy bay để nhập vào mạng. ahead: phải đi thêm chừng này mét mới rẽ được. */
   startsFrom(x, z, hdg, ahead = 0, wide = 45) {
@@ -376,11 +389,11 @@ export class TaxiNet {
           dz = p[1] - o.z;
         return { al: dx * dir.x + dz * dir.z, cr: dx * end.right.x + dz * end.right.z };
       },
-      f = this.search(this.startsFrom(x, z, hdg), (i, j) => {
+      f = this.search(this.startsFrom(x, z, hdg), (i, j, bend) => {
         const { al, cr } = rel(this.N[j]);
         if (Math.abs(cr) > 13 || al < -40 || al > 700 || this.E[i].get(j).rw?.names.includes(end.name)) return null;
         const t = Math.abs(wrapPi(brg(this.N[i], this.N[j]) - end.course)) / DEG;
-        return t > 125 ? null : Math.max(0, al) * 2.5 + t * 0.6;
+        return t > 125 ? null : Math.max(0, al) * 2.5 + t * 0.6 + Math.max(0, bend(end.course) - 95) * 12; // tránh nhánh chéo ngược chiều
       });
     if (!f) return null;
     const al = Math.max(0, rel(this.N[f.path.at(-1)]).al),

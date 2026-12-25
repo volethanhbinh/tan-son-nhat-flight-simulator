@@ -10,6 +10,7 @@ import { Aircraft } from '../src/sim/aircraft.js';
 import { Autopilot } from '../src/sim/autopilot.js';
 import { FlightPlan, cruiseFor, profileAlt, geoDist, turnLead } from '../src/sim/route.js';
 import { Wind } from '../src/sim/wind.js';
+import { Ground } from './dem.js';
 import { FT, NM, FPM } from '../src/sim/units.js';
 
 const DT = 1 / 120;
@@ -35,17 +36,19 @@ function rig({ dep = 'VVTS', arr = 'VVDN', depRw, arrRw, wind = [240, 8, 0.05] }
   const plan = planRoute(from, to, from.end(depRw) || from.defaultEnd, to.end(arrRw) || to.defaultEnd).place(space.frame);
   ap.setRunway(plan.dep);
   ap.setPlan(plan);
+  const land = new Ground({ airports, space, env, ac, ap });
   const step = () => {
     ac.step(DT);
     const s = space.follow(ac.pos);
     if (!s) return;
     s.move(ac.pos);
     env.elev = space.frame.elev;
+    land.shift();
     ap.onShift(s);
     ac.computeDerived();
     ap.computeIls(ac);
   };
-  return { airports, from, to, space, env, ac, ap, plan, step };
+  return { airports, from, to, space, env, ac, ap, plan, step, land };
 }
 
 test('dữ liệu lộ trình: điểm có thật trong danh sách đài, chiều về là đảo của chiều đi', () => {
@@ -168,6 +171,7 @@ function flyRoute(o, log) {
       ac.input.brake = 0.5;
     }
     step();
+    if (Math.round(t / DT) % 12 === 0) r.land.tick(DT * 12);
     for (const e of ap.events.splice(0)) ev.push([Math.round(t), e]);
     assert.ok(!ac.crashed, `máy bay rơi ở giây ${t.toFixed(0)}: ${ac.crashReason}`);
     if (plan.i > i0) {
@@ -195,7 +199,7 @@ for (const o of [
   test(`bay trọn chặng ${o.dep || 'VVTS'} ${o.depRw || '25L'} đến ${o.arr || 'VVDN'} ${o.arrRw || 'mặc định'}, tự hạ cánh`, { timeout: 120000 }, () => {
     const r = flyRoute(o, !!process.env.LOG),
       { ac, plan, td, max, passed, space, to } = r;
-    if (process.env.LOG) console.log(r.t, r.ev.join(' | '), passed, td, max, r.top);
+    if (process.env.LOG) console.log(r.t, r.ev.join(' | '), passed, td, max, r.top, r.land.log, r.land.gap);
     assert.equal(passed.length, 2, 'phải qua đủ điểm');
     for (const [n, off] of passed) assert.ok(off < 15000, `${n}: chuyển điểm khi còn cách ${off.toFixed(0)} m`);
     near(r.top, plan.cruise, 150, 'độ cao hành trình');
@@ -209,4 +213,6 @@ for (const o of [
     near(td.cross, 0, 8, 'lệch tim');
     assert.ok(ac.onGround && ac.d.gs < 5 && to.onRunway(ac.pos.x, ac.pos.z, 0), 'phải dừng trên đường băng');
     assert.ok(ac.fuel > 3000, 'còn ' + ac.fuel);
+    // chỉ được báo vàng, và chỉ khi vào Đà Nẵng, nơi đường tới vượt núi sát
+    assert.deepEqual(r.land.log.filter((e) => o.arr === 'VVTS' || e.k !== 'amber'), [], 'báo nhầm địa hình');
   });

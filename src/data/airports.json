@@ -8,6 +8,7 @@
     "lat": 10.8185,
     "lon": 106.652,
     "elev": 10,
+    "terrain": { "flat": [32000, 44000] },
     "runways": [
       {
         "names": ["07L", "25R"],
@@ -61,6 +62,7 @@
       "level": 2700,
       "hint": "Landmark 81 ở phía trước."
     },
+    "ditch": { "name": "sông gần Tân Sơn Nhất", "at": [11000, 13800], "hdg": 125 },
     "scenery": { "city": true, "sat": true },
     "sources": {
       "runways": "Hai đầu và ngưỡng dời: OpenStreetMap contributors, ODbL 1.0",
@@ -68,6 +70,8 @@
       "elev": "Giá trị có sẵn từ bản game đầu tiên, chưa đối chiếu với nguồn chính thức"
     },
     "simulated": [
+      "Hạ cánh trên nước: chỗ đáp của bài tập, độ sâu, dòng chảy, sóng và các ngưỡng hư hại; cầu, tàu thuyền không cản máy bay",
+      "Mặt đất phẳng ở độ cao sân trong 32 km quanh sân bay; địa hình thật chỉ có ở xa hơn, khi bay chặng",
       "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
       "Tiếp cận RNP: đường bay thẳng trục, dốc 3 độ, độ cao tối thiểu 400 ft trên ngưỡng",
       "Bay lại: giữ hướng đường băng lên 3.000 ft rồi vòng về; vị trí và hướng vòng chờ",
@@ -119,20 +123,86 @@
       "T1": { "h": 18, "sign": "NHÀ GA QUỐC NỘI · T1", "signWidth": 64 },
       "T2": { "h": 22, "sign": "NHÀ GA QUỐC TẾ · T2", "signWidth": 64 }
     },
-    "scenery": { "city": true, "sat": true },
+    "ditch": { "name": "vùng biển phía đông Đà Nẵng", "at": [14000, 2000], "hdg": 170 },
+    "scenery": { "city": true, "sat": true, "dem": true },
     "sources": {
       "runways": "Hai đầu và bề rộng: OpenStreetMap contributors, ODbL 1.0",
-      "scenery": "OpenStreetMap contributors (ODbL 1.0); Sentinel-2 cloudless by EOX (CC BY 4.0)",
+      "scenery": "OpenStreetMap contributors (ODbL 1.0); Sentinel-2 cloudless by EOX (CC BY 4.0); độ cao mặt đất: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
       "elev": "OurAirports (phạm vi công cộng): 33 ft",
       "points": "Đài VOR/DME DAN: OurAirports (phạm vi công cộng)"
     },
     "simulated": [
+      "Hạ cánh trên nước: chỗ đáp của bài tập, độ sâu, dòng chảy, sóng và các ngưỡng hư hại; cầu, tàu thuyền không cản máy bay",
+      "Đường băng và khu sân bay phẳng hoàn toàn ở độ cao sân, không có độ dốc dọc; địa hình thật bắt đầu từ ngoài lề 350 m",
       "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
       "Tiếp cận RNP: đường bay thẳng trục, dốc 3 độ, độ cao tối thiểu 400 ft trên ngưỡng",
       "Bay lại: giữ hướng đường băng lên 3.000 ft rồi vòng về; vị trí và hướng vòng chờ",
       "PAPI và đèn tiếp cận",
       "Ngưỡng dời để bằng 0: OpenStreetMap và OurAirports lệch nhau 150 đến 300 m ở băng 17L/35R, chưa xác nhận",
       "Chiều cao và biển tên nhà ga",
+      "Điểm chờ đường băng nơi OpenStreetMap không ghi (đặt cách tim băng 90 m) và đường đẩy lùi"
+    ]
+  },
+  {
+    "icao": "VVNB",
+    "iata": "HAN",
+    "name": "Nội Bài",
+    "city": "Hà Nội",
+    "lat": 21.2212,
+    "lon": 105.807,
+    "elev": 12,
+    "landGain": 1.4,
+    "runways": [
+      {
+        "names": ["11L", "29R"],
+        "ends": [
+          [21.2252616, 105.7925577],
+          [21.2167589, 105.822037]
+        ],
+        "width": 45,
+        "displaced": [0, 0],
+        "als": ["simple", "simple"],
+        "gsOffset": [320, 320],
+        "gsSide": [-1, 1]
+      },
+      {
+        "names": ["11R", "29L"],
+        "ends": [
+          [21.2246853, 105.7863503],
+          [21.2145813, 105.8213185]
+        ],
+        "width": 45,
+        "displaced": [0, 0],
+        "als": ["full", "simple"],
+        "gsOffset": [320, 320],
+        "gsSide": [1, -1]
+      }
+    ],
+    "defaultRunway": "11R",
+    "homeStand": [-525, 600.5],
+    "points": [{ "n": "NOB", "name": "Đài VOR Nội Bài", "kind": "vor", "lat": 21.2129993, "lon": 105.8349991 }],
+    "terminals": {
+      "T1": { "h": 20, "sign": "NHÀ GA QUỐC NỘI · T1", "signWidth": 64 },
+      "T2": { "h": 26, "sign": "NHÀ GA QUỐC TẾ · T2", "signWidth": 64 }
+    },
+    "ditch": { "name": "sông Hồng", "at": [-26000, 7600], "hdg": 75 },
+    "scenery": { "city": true, "sat": true, "dem": true },
+    "sources": {
+      "runways": "Hai đầu, chiều dài và bề rộng: OpenStreetMap contributors, ODbL 1.0",
+      "scenery": "OpenStreetMap contributors (ODbL 1.0); Sentinel-2 cloudless by EOX (CC BY 4.0); độ cao mặt đất: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+      "elev": "OurAirports (phạm vi công cộng): 39 ft; OpenStreetMap ghi 12 m",
+      "points": "Đài VOR/DME NOB: OurAirports (phạm vi công cộng)",
+      "terminals": "Chiều cao T1 20 m: OpenStreetMap contributors, ODbL 1.0"
+    },
+    "simulated": [
+      "Hạ cánh trên nước: chỗ đáp của bài tập, độ sâu, dòng chảy, sóng và các ngưỡng hư hại; cầu, tàu thuyền không cản máy bay",
+      "Đường băng và khu sân bay phẳng hoàn toàn ở độ cao sân, không có độ dốc dọc; địa hình thật bắt đầu từ ngoài lề 350 m",
+      "ILS (vị trí đài, góc 3 độ, có ở cả bốn đầu băng)",
+      "Tiếp cận RNP: đường bay thẳng trục, dốc 3 độ, độ cao tối thiểu 400 ft trên ngưỡng",
+      "Bay lại: giữ hướng đường băng lên 3.000 ft rồi vòng về; vị trí và hướng vòng chờ",
+      "PAPI và đèn tiếp cận",
+      "Ngưỡng dời để bằng 0: OpenStreetMap và OurAirports không ghi ngưỡng dời",
+      "Chiều cao T2 và biển tên nhà ga",
       "Điểm chờ đường băng nơi OpenStreetMap không ghi (đặt cách tim băng 90 m) và đường đẩy lùi"
     ]
   }

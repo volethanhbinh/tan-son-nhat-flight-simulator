@@ -64,6 +64,7 @@ export const MISSIONS = [
   { id: 'route' }, // bay chặng, tên theo sân bay đến
   { id: 'full' }, // từ bến tới bến, đủ quy trình
   { id: 'free' }, // tên và mô tả lấy từ hồ sơ sân bay (scenic)
+  { id: 'ditch' }, // hạ cánh trên nước, chỗ đáp lấy từ hồ sơ sân bay
   {
     id: 'storm',
     name: 'Thử thách đêm mưa',
@@ -74,9 +75,11 @@ export const MISSIONS = [
 
 /** Các bài bay của một sân bay. dest: sân bay đến đang chọn, không có thì bỏ bài bay chặng. */
 export const missionsAt = (site, dest) =>
-  MISSIONS.filter((m) => !['route', 'full'].includes(m.id) || dest).map((m) =>
+  MISSIONS.filter((m) => (m.id === 'ditch' ? site.rec.ditch : !['route', 'full'].includes(m.id) || dest)).map((m) =>
     m.id === 'free'
       ? { ...m, name: site.scenic.name, desc: site.scenic.desc }
+      : m.id === 'ditch'
+        ? { ...m, name: 'Hạ cánh trên nước', desc: `Đáp khẩn cấp xuống ${site.rec.ditch.name}: thu càng, bụng chạm nước thật êm rồi nhận điểm.` }
       : m.id === 'route'
         ? {
             ...m,
@@ -131,6 +134,8 @@ export const KEYS = [
       ['Z', 'Bật / tắt autopilot'],
       ['T', 'Bật / tắt ga tự động'],
       ['I', 'Bắt ILS hoặc RNP để tự tiếp cận'],
+      ['7', 'DITCHING: đóng van dưới bụng trước khi đáp xuống nước'],
+      ['8', 'Bật tắt địa hình trên màn hình ND (ở nơi có đồi núi)'],
       ['9', 'Đổi kiểu tiếp cận: ILS (tự hạ cánh) hoặc RNP (bay tới 400 ft)'],
       ['0', 'Vào / thoát vòng chờ'],
       ['X', 'Tua nhanh x2, x4, x8, x16 khi autopilot đang bay ổn định'],

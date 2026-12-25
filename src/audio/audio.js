@@ -166,7 +166,7 @@ export class Audio {
       0.04,
     );
     set(N.roll.f.frequency, 60 + d.gs * 1.8);
-    set(N.rain.g.gain, rain * (inside > 0.5 ? 0.1 + v * 0.0007 : 0.06));
+    set(N.rain.g.gain, rain * (inside > 0.5 ? 0.1 + v * 0.0007 : 0.06) + on * (ac.afloat ? 0.012 + ac.spray * (inside > 0.5 ? 0.3 : 0.5 * att) : 0));
     set(N.avionics.g.gain, inside * (ac.sys && !ac.sys.ac ? 0 : 0.035));
     set(N.apu.g.gain, on * att * 0.1 * apu * (1 - 0.7 * eng));
     set(N.apu.f.frequency, 500 + apu * 1500);
@@ -219,6 +219,11 @@ export class Audio {
   touchdown(k) {
     this.burst(this.white, { f: 1500, f2: 700, q: 2.5, g: 0.25 + k * 0.3, d: 0.5 });
     this.burst(this.brown, { type: 'lowpass', f: 140, f2: 50, g: 0.9 + k * 1.4, d: 0.5 });
+  }
+  /** Thân máy bay đập xuống nước. */
+  splash(k) {
+    this.burst(this.white, { type: 'lowpass', f: 2600, f2: 500, q: 0.6, g: 0.35 + k * 0.5, a: 0.02, d: 1.5 });
+    this.burst(this.brown, { type: 'lowpass', f: 150, f2: 45, g: 0.8 + k * 1.6, d: 0.8 });
   }
   thump(k = 0.5) {
     this.burst(this.brown, { type: 'lowpass', f: 120, f2: 45, g: k, d: 0.22 });

@@ -261,7 +261,39 @@ const ROUTE = [
   ...LANDING.slice(1),
 ];
 
-const SETS = { takeoff: TAKEOFF, landing: LANDING, storm: LANDING, taxi: TAXI, free: FREE, route: ROUTE };
+/** Hạ cánh trên nước. Mốc 125 kt, mũi ngóc 9,5 độ lấy từ chuyến US Airways 1549. */
+const DITCH = [
+  {
+    n: 'Đóng van dưới bụng',
+    t: () => `Sắp đáp xuống nước. Nhấn ${k('7')} bật DITCHING: nước vào chậm hơn, và có trợ lái giữ máy bay hạ êm khi sát mặt nước.`,
+    ok: ({ ac }) => ac.ditchValves,
+  },
+  {
+    n: 'Cấu hình đáp nước',
+    t: ({ ac }) =>
+      ac.gearDown ? `Nhấn ${k('G')} thu càng lại: càng vướng nước sẽ làm máy bay lộn nhào.` : `Giữ càng thu. Nhấn ${k('F')} để thả cánh tà nấc 3 hoặc FULL.`,
+    ok: ({ ac }) => !ac.gearDown && ac.flapLever >= 3,
+  },
+  {
+    n: 'Hạ xuống mặt nước',
+    t: ({ d }) =>
+      `Bay dọc theo dòng nước, giữ cánh ngang. Buông cần thì máy bay tự hạ đều. Tốc độ nên khoảng ${r5(d.vapp + 10)} kt, hiện tại ${Math.round(d.ias)} kt.`,
+    ok: ({ d }) => d.raFt < 90,
+  },
+  {
+    n: 'Kéo bằng',
+    t: ({ d, ac }) =>
+      `${ac.ditchAid ? `Trợ lái đang giữ máy bay hạ êm: chỉ cần giữ cánh ngang, nhấn nhẹ ${k('↓')} nếu muốn chìm chậm hơn.` : `Giữ ${k('↓')} nhẹ để mũi ngóc khoảng 10 độ, giảm ga về hết bằng ${k('S')}.`} Mũi đang ${Math.round(d.theta * RAD)} độ, chìm ${Math.max(0, Math.round(-d.vs / FPM / 10) * 10)} ft/phút.`,
+    ok: ({ ac }) => ac.afloat,
+  },
+  {
+    n: 'Trên mặt nước',
+    t: () => `Giữ cánh ngang, nước sẽ tự hãm máy bay lại.`,
+    ok: ({ stay }) => stay > 60,
+  },
+];
+
+const SETS = { ditch: DITCH, takeoff: TAKEOFF, landing: LANDING, storm: LANDING, taxi: TAXI, free: FREE, route: ROUTE };
 
 export class Coach {
   start(mission) {
@@ -289,6 +321,12 @@ export class Coach {
   }
   update(dt, g) {
     if (!this.steps) return null;
+    if (g.ac.afloat && this.steps !== DITCH) {
+      this.steps = DITCH;
+      this.i = DITCH.length - 1;
+      this.stay = 0;
+      this.done = false;
+    }
     this.stay += dt;
     g.stay = this.stay;
     const { ac, d, ap } = g;

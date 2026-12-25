@@ -119,7 +119,8 @@ test('buồng lái chỉ còn 1 lớp vỏ alphaTest, gộp lưới tĩnh và gi
     assert.equal(alphaShellCount, 1);
     assert.equal(opaqueJambCount, 1);
 
-    assert.equal(ckpt.hits.length, 18);
+    assert.equal(ckpt.hits.length, 19);
+    assert.equal(ckpt.hits.filter((h) => h.userData.hit.act === 'terr').length, 1, 'có nút TERR ON ND');
     for (const h of ckpt.hits) {
       for (const v of h.matrixWorld.elements) assert.ok(Number.isFinite(v));
     }

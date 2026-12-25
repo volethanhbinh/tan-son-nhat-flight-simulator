@@ -6,6 +6,9 @@ import { Airport } from './airports.js';
 import { loadCity, emptyCity, buildCity, ObstacleGrid } from './city.js';
 import { buildGround, buildRoads, buildWater, buildSea, makeCityLightMap, placeCountry, COUNTRY } from './ground.js';
 import { buildAirport, LightSet, streetLamps } from './airport.js';
+import { Relief, setReliefMode, isWideTexture } from './relief.js';
+import { loadDem } from './terrain.js';
+import { loadWater } from './water.js';
 
 function loadTexture(url, aniso) {
   return new Promise((ok, fail) => {
@@ -43,6 +46,24 @@ export const loadCountry = () =>
       countryJob = null; // thiếu ảnh nền vẫn bay được, lần sau thử lại
       return null;
     }));
+/** Tải độ cao mặt đất cả nước một lần. Trả về false nếu tải hỏng: vẫn bay được, mặt đất ở xa thì phẳng. */
+let demJob = null;
+export const loadCountryDem = (terrain) =>
+  (demJob ||= loadDem(`${import.meta.env.BASE_URL}data/VN/dem.binz`)
+    .then((g) => (terrain.setCountry(g), true))
+    .catch(() => {
+      demJob = null;
+      return false;
+    }));
+/** Tải hồ lớn và viền biển cả nước một lần. Trả về false nếu tải hỏng: khi đó chỉ có nước quanh sân bay. */
+let waterJob = null;
+export const loadCountryWater = (water) =>
+  (waterJob ||= loadWater(`${import.meta.env.BASE_URL}data/VN/water.binz`)
+    .then((d) => (water.setCountry(d), true))
+    .catch(() => {
+      waterJob = null;
+      return false;
+    }));
 const shared = {}; // kết cấu giống nhau ở mọi sân bay
 const _p = new THREE.Vector3();
 const globals = new Set(Object.values(U));
@@ -55,8 +76,14 @@ const r6 = (v) => Math.round(v * 1e6) / 1e6;
  * site: Airport mang toạ độ theo gốc hiện hành.
  */
 export class World {
-  constructor(site) {
+  /** terrain: độ cao mặt đất dùng chung của cả phiên chơi. */
+  constructor(site, terrain, water = null) {
     this.site = site;
+    this.terrain = terrain;
+    this.water = water; // mặt nước dùng chung, để vật lý biết đâu là sông, hồ, biển
+    /** Độ cao mặt đất theo hệ riêng của sân bay, dùng khi dựng cảnh; null: phẳng. */
+    this.yAt = null;
+    this.relief = null;
     this.local = new Airport(site.rec);
     this.group = new THREE.Group();
     const rw = this.local.runways[0];
@@ -77,9 +104,9 @@ export class World {
   }
 
   // Ba hàm dưới nhận toạ độ theo gốc hiện hành.
-  /** Độ cao mặt đất. Giai đoạn 1: phẳng, ngang mặt sân của gốc hiện hành. */
-  groundAt() {
-    return 0;
+  /** Độ cao mặt đất. */
+  groundAt(x, z) {
+    return this.terrain.heightAt(x, z);
   }
   /** Chiều cao nhà cửa so với mặt đất. */
   heightAt(x, z) {
@@ -98,6 +125,20 @@ export class World {
     this.group.position.set(off.x, off.y, off.z);
     U.uBase.value.copy(this.group.position);
     this.towerPos.copy(this.towerLocal).add(this.group.position);
+    this.terrain.place(frame);
+    this.relief?.relocate();
+  }
+  /** Vẽ mặt đất phẳng hay có đồi núi, theo trạng thái của terrain. Phần đồi núi chỉ dựng khi cần tới. */
+  syncRelief() {
+    const { on } = this.terrain;
+    if (on && !this.relief) {
+      this.relief = new Relief(this, this.satNear, this.satFar);
+      this.group.add(this.relief.group);
+    }
+    this.relief?.relocate();
+    if (this.relief) this.relief.group.visible = on;
+    this.ground.visible = !on;
+    setReliefMode(on);
   }
 
   /** Dùng cảnh này làm cảnh đang hiện: bản đồ đèn trong shader là của riêng từng sân bay. */
@@ -110,7 +151,7 @@ export class World {
     const keep = new Set([shared.detail, COUNTRY.tex.value, U.uWeather.value]),
       seen = new Set(),
       drop = (o) => {
-        if (!o?.dispose || seen.has(o) || keep.has(o)) return;
+        if (!o?.dispose || seen.has(o) || keep.has(o) || isWideTexture(o)) return;
         seen.add(o);
         o.dispose();
       };
@@ -125,6 +166,8 @@ export class World {
       }
     });
     for (const t of [this.satNear, this.satFar, this.lightMap, this.cityMap]) drop(t);
+    this.relief?.dispose();
+    this.relief = null;
     this.group.clear();
     this.obstacles = new ObstacleGrid();
     this.airport = this.city = this.houseLod = this.treeLod = null;
@@ -133,7 +176,7 @@ export class World {
 
   async load(progress) {
     const { site } = this,
-      { sat, city: hasCity } = site.rec.scenery,
+      { sat, city: hasCity, dem } = site.rec.scenery,
       DATA = site.rec.dataUrl || `${import.meta.env.BASE_URL}data/${site.icao}/`;
     // Nhường luồng cho giao diện; MessageChannel không bị trình duyệt bóp khi tab chạy nền như setTimeout
     let last = performance.now();
@@ -163,7 +206,11 @@ export class World {
       fetch(DATA + 'airport.json')
         .then((r) => r.json())
         .then((t) => (tick(), t)),
+      dem ? loadDem(DATA + 'dem.binz').then((g) => this.terrain.setNear(site.icao, g)) : null,
+      dem ? loadCountryDem(this.terrain) : null,
     ]);
+    this.water?.setNear(site, city);
+    if (dem) this.yAt = (x, z) => this.terrain.localAt(site.icao, x, z);
     this.airport = ap;
     this.satNear = near;
     this.satFar = far;
@@ -191,7 +238,7 @@ export class World {
     this.airportGroup = buildAirport(this, ap);
     this.group.add(this.airportGroup);
     this.lampSet = new LightSet();
-    streetLamps(this.roadLists, this.lampSet);
+    streetLamps(this.roadLists, this.lampSet, this.yAt);
     this.lamps = this.lampSet.build();
     this.group.add(this.lamps);
     this.lightPts = this.lights.build();
@@ -212,8 +259,14 @@ export class World {
       p = _p.copy(cam.position);
     p.x -= off.x;
     p.z -= off.z;
-    this.ground.position.set(p.x, -off.y, p.z);
-    this.ground.updateMatrix();
+    if (this.terrain.on && this.relief) {
+      this.relief.setDetail(q.terrain || 16);
+      this.relief.update(cam, p.x, p.z);
+      p.y -= this.groundAt(cam.position.x, cam.position.z);
+    } else {
+      this.ground.position.set(p.x, -off.y, p.z);
+      this.ground.updateMatrix();
+    }
     const far = Math.max(1, p.y / 900),
       hs = q.houses,
       ts = q.trees;

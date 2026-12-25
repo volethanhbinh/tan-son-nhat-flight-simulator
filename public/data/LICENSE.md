@@ -3,8 +3,8 @@
 Các file trong thư mục này **không** theo giấy phép MIT của mã nguồn.
 The files in this folder are **not** covered by the MIT licence of the source code.
 
-Mỗi sân bay có một thư mục con theo mã ICAO (`VVTS/` là Tân Sơn Nhất, `VVDN/` là Đà Nẵng), các file bên trong cùng tên và cùng giấy phép như dưới đây.
-Each airport has its own subfolder named by ICAO code (`VVTS/` is Tan Son Nhat, `VVDN/` is Da Nang); the licences below apply to the files of the same name in every subfolder.
+Mỗi sân bay có một thư mục con theo mã ICAO (`VVTS/` là Tân Sơn Nhất, `VVDN/` là Đà Nẵng, `VVNB/` là Nội Bài), các file bên trong cùng tên và cùng giấy phép như dưới đây.
+Each airport has its own subfolder named by ICAO code (`VVTS/` is Tan Son Nhat, `VVDN/` is Da Nang, `VVNB/` is Noi Bai); the licences below apply to the files of the same name in every subfolder.
 
 ## `city.binz`, `airport.json`
 
@@ -30,3 +30,22 @@ Giấy phép / Licence: **Creative Commons Attribution 4.0 International (CC BY 
 `VN/sat.jpg` cùng nguồn và cùng giấy phép: ảnh cả nước thu nhỏ, tải bằng `tools/fetch-country.mjs`. / `VN/sat.jpg` has the same source and licence: a reduced image of the whole country.
 
 - https://creativecommons.org/licenses/by/4.0/
+
+## `VN/water.binz`
+
+Hồ lớn cả nước: cơ sở dữ liệu phái sinh từ OpenStreetMap, theo **Open Database License (ODbL) 1.0**, © OpenStreetMap contributors. Đã chỉnh: chỉ giữ hồ từ 3 km² trở lên, bớt điểm. Mực nước hồ và mặt nạ biển tính từ Copernicus DEM GLO-90, theo điều kiện và câu ghi nguồn ở mục `dem.binz` dưới đây. Tạo bằng `tools/fetch-water.mjs` và `tools/build-water.mjs`.
+Large lakes of the whole country: a derivative database of OpenStreetMap under the ODbL 1.0, © OpenStreetMap contributors (lakes of 3 km² or more, simplified). Lake levels and the sea mask are derived from Copernicus DEM GLO-90, under the notice and terms given for `dem.binz` below.
+
+## `dem.binz`
+
+Độ cao mặt đất, từ Copernicus DEM GLO-90. Dữ liệu đã được chỉnh sửa, nên phải ghi nguyên văn câu sau khi phân phối:
+Ground elevation from Copernicus DEM GLO-90. The data have been modified, so this notice must accompany any distribution:
+
+> produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90.
+
+Đã chỉnh: lấy mẫu lại (100 m quanh sân bay, 1/120 độ cho cả nước), làm mượt vùng bằng phẳng để bỏ gồ ghề do nhà và cây, san phẳng khu sân bay về độ cao sân. Tạo bằng `tools/fetch-dem.mjs` và `tools/build-dem.mjs`. Điều kiện sử dụng kèm theo dữ liệu này cũng áp dụng cho người nhận lại.
+Changes: resampled (100 m around airports, 1/120 degree for the whole country), flat areas smoothed, airport grounds levelled. The same terms of use apply to anyone who receives these files.
+
+- https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM

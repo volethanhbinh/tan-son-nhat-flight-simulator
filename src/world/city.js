@@ -40,7 +40,7 @@ export async function loadCity(url, onProgress) {
 
 // ---------- Vật liệu mặt tiền dùng chung cho nhà OSM, nhà ống, toà nhà ----------
 const FACADE_PARS = /* glsl */ `
-varying vec4 vB; varying vec3 vN; uniform sampler2D uDetail;
+varying vec4 vB; varying vec3 vN; varying float vY; uniform sampler2D uDetail; // vY: độ cao so với chân nhà
 float gGlass; float gWin; vec2 gId; float gAA;
 float hh(float n){ return fract(sin(n*91.345)*47453.5453); }
 float hh2(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453); }
@@ -52,7 +52,7 @@ vec3 roofPal(float s){
   if(s<.3) return vec3(.30,.295,.28); if(s<.5) return vec3(.36,.16,.095); if(s<.62) return vec3(.24,.10,.07); if(s<.74) return vec3(.46,.46,.45); if(s<.84) return vec3(.11,.19,.30); if(s<.92) return vec3(.22,.20,.17); return vec3(.13,.24,.19);
 }`;
 const FACADE_COLOR = /* glsl */ `
-  float s = vB.z, kind = vB.w, bh = vB.y, y = vWPos.y;
+  float s = vB.z, kind = vB.w, bh = vB.y, y = vY;
   #ifdef HOUSES
   float ux = abs(vB.x)-100.*step(100.,abs(vB.x)); float sub = floor(ux/4.6); s = fract(s+sub*.377);
   #endif
@@ -96,6 +96,7 @@ const FACADE_COLOR = /* glsl */ `
   diffuseColor.rgb *= mix(1.,.8,uWet);
 `;
 const FACADE = {
+  height: 'vY',
   fPars: FACADE_PARS,
   fColor: FACADE_COLOR,
   fRough: 'roughnessFactor = mix(.9,.13,gGlass); \n',
@@ -113,8 +114,8 @@ export function buildingMaterial(world) {
     key: 'bld',
     uniforms: { uDetail: world.detailU },
     ...FACADE,
-    vPars: 'attribute vec4 aB; varying vec4 vB; varying vec3 vN;',
-    vBegin: 'vB = vec4(aB.x*.125, aB.y*.25, aB.z/65535., aB.w); vN = normal;',
+    vPars: 'attribute vec4 aB; attribute float aY; varying vec4 vB; varying vec3 vN; varying float vY;',
+    vBegin: 'vY = position.y-aY; vB = vec4(aB.x*.125, aB.y*.25, aB.z/65535., aB.w); vN = normal;',
   });
 }
 
@@ -125,10 +126,14 @@ export class BuildingBuilder {
     this.nor = [];
     this.b = [];
     this.idx = [];
+    this.y = [];
     this.maxH = 0;
   }
-  /** p: đa giác [[x,z]..] ngược chiều kim đồng hồ (diện tích dương theo hệ x,z). y0: đáy. */
-  add(p, h, kind, seed, y0 = 0) {
+  /**
+   * p: đa giác [[x,z]..] ngược chiều kim đồng hồ (diện tích dương theo hệ x,z). h: đỉnh, y0: đáy, tính từ chân nhà.
+   * gy: độ cao mặt đất ở chân nhà.
+   */
+  add(p, h, kind, seed, y0 = 0, gy = 0) {
     const n = p.length,
       sd = (seed * 65535) | 0,
       H = Math.min(65535, h * 4);
@@ -144,7 +149,8 @@ export class BuildingBuilder {
         nz = (-dx / l) * 127,
         k = this.pos.length / 3,
         u1 = u + l;
-      this.pos.push(a[0], y0, a[1], b[0], y0, b[1], b[0], h, b[1], a[0], h, a[1]);
+      this.pos.push(a[0], gy + y0, a[1], b[0], gy + y0, b[1], b[0], gy + h, b[1], a[0], gy + h, a[1]);
+      this.y.push(gy, gy, gy, gy);
       const U0 = Math.min(65535, u * 8),
         U1 = Math.min(65535, u1 * 8);
       for (const uu of [U0, U1, U1, U0]) {
@@ -156,7 +162,8 @@ export class BuildingBuilder {
     }
     const k = this.pos.length / 3;
     for (const q of p) {
-      this.pos.push(q[0], h, q[1]);
+      this.pos.push(q[0], gy + h, q[1]);
+      this.y.push(gy);
       this.nor.push(0, 127, 0, 0);
       this.b.push(0, H, sd, kind);
     }
@@ -178,6 +185,7 @@ export class BuildingBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.nor), 4, true));
     g.setAttribute('aB', new THREE.BufferAttribute(new Uint16Array(this.b), 4, false));
+    if (this.y.some((v) => v)) g.setAttribute('aY', new THREE.Float32BufferAttribute(this.y, 1)); // không có thì shader nhận 0
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), 1));
     g.computeBoundingSphere();
     return g;
@@ -235,6 +243,7 @@ export async function buildCity(world, city, yieldFrame) {
     { meta } = city,
     CH = meta.chunk,
     obs = world.obstacles,
+    { yAt } = world,
     r = rng(321);
   const mat = buildingMaterial(world);
   world.bldMat = mat;
@@ -260,9 +269,17 @@ export async function buildCity(world, city, yieldFrame) {
         h = city.bldHead[bi * 2 + 1] / 4,
         p = [];
       for (let k = 0; k < n; k++, off += 2) p.push([city.bldPts[off] / 2, city.bldPts[off + 1] / 2]);
-      bb.add(p, h, kind, r());
+      // chỗ dốc: nhà đứng ở độ cao trung bình, chân chôn tới góc thấp nhất
+      let gy = 0,
+        y0 = 0;
+      if (yAt) {
+        const ys = p.map((q) => yAt(q[0], q[1]));
+        gy = ys.reduce((a, v) => a + v, 0) / n;
+        y0 = Math.min(...ys) - gy;
+      }
+      bb.add(p, h, kind, r(), y0, gy);
       obs.poly(p, h);
-      if (h > 85) world.tallTops.push([p[0][0], h + 1.5, p[0][1]]);
+      if (h > 85) world.tallTops.push([p[0][0], gy + h + 1.5, p[0][1]]);
       if (h > 40 && n < 12) {
         // khối kỹ thuật trên mái
         let cx = 0,
@@ -277,6 +294,7 @@ export async function buildCity(world, city, yieldFrame) {
           kind,
           r(),
           h,
+          gy,
         );
       }
     }
@@ -301,7 +319,7 @@ export async function buildCity(world, city, yieldFrame) {
       key: 'house',
       uniforms: { uDetail: world.detailU },
       ...FACADE,
-      vPars: /* glsl */ `attribute vec2 iPos; attribute vec4 iDim; attribute float aFace; varying vec4 vB; varying vec3 vN; float iSeed;
+      vPars: /* glsl */ `attribute vec2 iPos; attribute vec4 iDim; attribute float iY; attribute float aFace; varying vec4 vB; varying vec3 vN; varying float vY; float iSeed;
       float ih(float n){ return fract(sin(n)*43758.5453); }`,
       vNormal: /* glsl */ `
       float ang = iDim.x/256.*6.2831853; float ca = cos(ang), sa = sin(ang);
@@ -311,11 +329,27 @@ export async function buildCity(world, city, yieldFrame) {
       vec3 dm = vec3(iDim.y/6., iDim.w/4., iDim.z/6.);
       if(position.y>1.01){ float k = step(.42,iSeed); transformed.y = 1.+(transformed.y-1.)*k*2.5/max(dm.y,1.)*1.0; }
       transformed *= dm; vec3 lp = transformed;
-      transformed = vec3(lp.x*ca-lp.z*sa+iPos.x*.5, lp.y, lp.x*sa+lp.z*ca+iPos.y*.5);
+      transformed = vec3(lp.x*ca-lp.z*sa+iPos.x*.5, lp.y+iY, lp.x*sa+lp.z*ca+iPos.y*.5); vY = lp.y;
       vB = vec4(aFace>1.5 ? -1.-(lp.x+dm.x*.5)*0. : lp.x+dm.x*.5, dm.y, iSeed, 0.);
       vN = objectNormal;`,
     },
   );
+  /** Độ cao mặt đất dưới từng vật, kèm khoảng độ cao để đặt khối bao; phẳng thì bỏ qua cho nhẹ. */
+  const heights = (pts, a, b, dip) => {
+    if (!yAt) return null;
+    const y = new Float32Array(b - a);
+    let lo = 1e9,
+      hi = -1e9;
+    for (let i = a; i < b; i++) {
+      const x = pts[i * 2] / 2,
+        z = pts[i * 2 + 1] / 2,
+        v = Math.min(yAt(x, z), yAt(x + dip, z + dip), yAt(x - dip, z - dip), yAt(x - dip, z + dip), yAt(x + dip, z - dip));
+      y[i - a] = v;
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    return lo === 0 && hi === 0 ? null : { at: new THREE.InstancedBufferAttribute(y, 1), mid: (lo + hi) / 2, half: (hi - lo) / 2 };
+  };
   world.houseLod = [];
   const HC = meta.houseChunks,
     nH = city.housePos.length / 2;
@@ -324,15 +358,17 @@ export async function buildCity(world, city, yieldFrame) {
       b = c + 1 < HC.length ? HC[c + 1][1] : nH,
       [cx, cz] = keyToXZ(key, CH);
     const ip = new THREE.InstancedBufferAttribute(city.housePos.slice(a * 2, b * 2), 2),
-      id = new THREE.InstancedBufferAttribute(city.houseDim.slice(a * 4, b * 4), 4);
+      id = new THREE.InstancedBufferAttribute(city.houseDim.slice(a * 4, b * 4), 4),
+      iy = heights(city.housePos, a, b, 4);
     const mk = (base) => {
       const g = new THREE.InstancedBufferGeometry();
       for (const k of ['position', 'normal', 'aFace']) g.setAttribute(k, base.getAttribute(k));
       g.setIndex(base.index);
       g.setAttribute('iPos', ip);
       g.setAttribute('iDim', id);
+      if (iy) g.setAttribute('iY', iy.at);
       g.instanceCount = b - a;
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 8, cz), CH * 0.76);
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 8 + (iy?.mid || 0), cz), CH * 0.76 + (iy?.half || 0));
       const m = new THREE.Mesh(g, hmat);
       m.receiveShadow = true;
       group.add(m);
@@ -350,14 +386,16 @@ export async function buildCity(world, city, yieldFrame) {
     new THREE.MeshStandardMaterial({ map: tmap, alphaTest: 0.42, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 1.1 }),
     {
       key: 'tree',
-      vPars: 'attribute vec2 iPos; attribute float iH;',
+      height: 'vY',
+      vPars: 'attribute vec2 iPos; attribute float iH; attribute float iY; varying float vY;',
+      fPars: 'varying float vY;',
       vNormal: 'objectNormal = normalize(vec3(position.x*.25, .8+position.y*.4, position.z*.25));',
       vBegin: /* glsl */ `
       float sd = fract(sin(iPos.x*.0127+iPos.y*.0311)*43758.5); float h = iH/8.; float an = sd*6.28; float c = cos(an), s = sin(an);
       vec3 lp = vec3(position.x*(1.05+.4*sd), position.y, position.z*(1.05+.4*sd))*h;
       float palm = step(.86,sd);
       lp.xz += sin(uTimeV*1.6+sd*40.+position.y*2.)*.018*position.y*h;
-      transformed = vec3(lp.x*c-lp.z*s+iPos.x*.5, lp.y, lp.x*s+lp.z*c+iPos.y*.5);
+      transformed = vec3(lp.x*c-lp.z*s+iPos.x*.5, lp.y+iY, lp.x*s+lp.z*c+iPos.y*.5); vY = lp.y;
       vMapUv = vec2(uv.x*.5+palm*.5, uv.y);`,
       uniforms: { uTimeV: world.timeU },
       fColor:
@@ -384,8 +422,10 @@ export async function buildCity(world, city, yieldFrame) {
     g.setIndex(tg.index);
     g.setAttribute('iPos', new THREE.InstancedBufferAttribute(city.treePos.slice(a * 2, b * 2), 2));
     g.setAttribute('iH', new THREE.InstancedBufferAttribute(city.treeH.slice(a, b), 1));
+    const iy = heights(city.treePos, a, b, 1);
+    if (iy) g.setAttribute('iY', iy.at);
     g.instanceCount = b - a;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 6, cz), CH * 0.76);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 6 + (iy?.mid || 0), cz), CH * 0.76 + (iy?.half || 0));
     const m = new THREE.Mesh(g, tmat);
     m.receiveShadow = true;
     group.add(m);

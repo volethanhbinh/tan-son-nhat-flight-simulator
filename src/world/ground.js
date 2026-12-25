@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { patch, U } from '../gfx/atmosphere.js';
+import { patch, U, LIFT_VERT } from '../gfx/atmosphere.js';
 import { canvas, canvasTex } from '../gfx/textures.js';
 import country from '../data/country.json' with { type: 'json' };
 
-// Mọi lớp mặt đất đều nằm ở y = 0 và vẽ chồng theo thứ tự (không dùng depth test) nên không bao giờ bị z-fighting.
+// Các lớp mặt đất nằm sát nhau và vẽ chồng theo thứ tự, không ghi độ sâu nên không bao giờ bị z-fighting.
+// Mặt đất phẳng: không xét độ sâu. Có đồi núi (U.uLift > 0): xét độ sâu với mặt đất để núi che được đường, sông ở phía sau.
 export const ORDER = {
   base: -100,
   sea: -97,
@@ -22,8 +23,16 @@ export const ORDER = {
 
 /** Biến vật liệu thành lớp phủ mặt đất. blend=true cho phép trong suốt. */
 export function layer(mat, blend = false) {
-  mat.depthTest = false;
+  Object.defineProperty(mat, 'depthTest', { get: () => U.uLift.value > 0, set() {} });
   mat.depthWrite = false;
+  mat.userData.layer = true;
+  if (!mat.userData.patched)
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.uLift = U.uLift;
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uLift;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n' + LIFT_VERT);
+    };
   if (blend) {
     mat.blending = THREE.CustomBlending;
     mat.blendSrc = THREE.SrcAlphaFactor;
@@ -89,7 +98,8 @@ export function placeCountry(frame, off) {
   COUNTRY.map.value.set(kx, kz, (off.x - a.x) * kx, (off.z - a.z) * kz);
 }
 
-export function buildGround(world, satNear, satFar) {
+/** Cách tô màu mặt đất, dùng chung cho tấm phẳng và địa hình có đồi núi. */
+export function groundPatch(world, satNear, satFar) {
   const uniforms = {
     uNear: { value: satNear },
     uFar: { value: satFar },
@@ -100,8 +110,9 @@ export function buildGround(world, satNear, satFar) {
     uCountryMap: COUNTRY.map,
     uCountryOn: COUNTRY.on,
   };
-  const mat = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.9 }), {
+  return {
     key: 'ground',
+    height: '0.',
     uniforms,
     fPars: `uniform sampler2D uNear; uniform sampler2D uFar; uniform sampler2D uDetail; uniform sampler2D uMask; uniform sampler2D uCountry; uniform vec4 uCountryMap; uniform float uCountryOn; uniform float uLand; float gVeg; float gWater;
 vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = fract(sin(dot(bl,vec2(27.1,61.7)))*4375.)*1.2; float c = cos(a), s = sin(a); p = mat2(c,-s,s,c)*p; vec2 g = p/vec2(5.2,15.); g.x += floor(g.y)*.37; vec2 i = floor(g), f = fract(g); float r = fract(sin(dot(i,vec2(12.98,78.23)))*43758.5), r2 = fract(r*57.3); vec2 e = min(f,1.-f)*vec2(5.2,15.); gap = smoothstep(.25,.7,min(e.x,e.y*.7)); vec3 t = r<.34?vec3(1.02,1.,.96):r<.52?vec3(1.3,.74,.55):r<.64?vec3(.72,.95,1.25):r<.8?vec3(1.35):vec3(.62); return base*t*(.75+.4*r2); }`,
@@ -132,10 +143,11 @@ vec3 roofs(vec2 p, vec3 base, out float gap){ vec2 bl = floor(p/97.); float a = 
       diffuseColor.rgb = s*mix(1.,.72,uWet);
     `,
     fRough: 'roughnessFactor = mix(1., .25, gWater*.8);\n',
-  });
-  layer(mat);
-  mat.depthTest = true;
-  mat.depthWrite = true;
+  };
+}
+
+export function buildGround(world, satNear, satFar) {
+  const mat = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.9 }), groundPatch(world, satNear, satFar));
   mat.depthFunc = THREE.AlwaysDepth;
   const mesh = new THREE.Mesh(cameraGrid(180000, 72), mat);
   mesh.renderOrder = ORDER.base;
@@ -159,13 +171,34 @@ function makeMask(ap) {
 
 /** Dải băng dọc theo đường gấp khúc: thuộc tính uv = (ngang -1..1, dọc mét). */
 export class RibbonBuilder {
-  constructor() {
+  /** yAt(x, z): độ cao mặt đất; bỏ trống nếu mặt đất phẳng. */
+  constructor(yAt = null) {
+    this.yAt = yAt;
     this.pos = [];
     this.uv = [];
     this.ex = [];
     this.idx = [];
   }
-  add(pts, width, extra = 0, closed = false) {
+  /** Chia nhỏ những đoạn đi qua chỗ dốc, để dải băng không chìm vào đất hay lơ lửng. */
+  drape(pts) {
+    const { yAt } = this,
+      out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1],
+        [bx, bz] = pts[i],
+        n = Math.ceil(Math.hypot(bx - ax, bz - az) / 50),
+        y0 = yAt(ax, az),
+        y1 = yAt(bx, bz);
+      let bent = false;
+      for (let k = 1; k < n && !bent; k++) bent = Math.abs(yAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n) - y0 - ((y1 - y0) * k) / n) > 0.4;
+      if (bent) for (let k = 1; k < n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+      out.push(pts[i]);
+    }
+    return out;
+  }
+  add(pts, width, extra = 0) {
+    const { yAt } = this;
+    if (yAt && pts.length > 1) pts = this.drape(pts);
     const n = pts.length;
     if (n < 2) return;
     let along = 0;
@@ -204,7 +237,11 @@ export class RibbonBuilder {
       tz /= tl;
       const k = hw / Math.max(0.5, tx * d1x + tz * d1z);
       along += l1;
-      this.pos.push(b[0] + tz * k, 0, b[1] - tx * k, b[0] - tz * k, 0, b[1] + tx * k);
+      const lx = b[0] + tz * k,
+        lz = b[1] - tx * k,
+        rx = b[0] - tz * k,
+        rz = b[1] + tx * k;
+      this.pos.push(lx, yAt ? yAt(lx, lz) : 0, lz, rx, yAt ? yAt(rx, rz) : 0, rz);
       this.uv.push(-1, along, 1, along);
       this.ex.push(extra, extra);
       if (i) {
@@ -237,7 +274,7 @@ const ROAD_W = [24, 18, 13, 9, 5.5];
 export function buildRoads(world, city) {
   const group = new THREE.Group();
   const { roadHead, roadPts } = city;
-  const major = new RibbonBuilder(),
+  const major = new RibbonBuilder(world.yAt),
     tiles = new Map(),
     T = 3000;
   const lists = [[], [], [], [], []];
@@ -251,13 +288,14 @@ export function buildRoads(world, city) {
   }
   for (const p of lists[4]) {
     const k = Math.floor(p[0][0] / T) + ',' + Math.floor(p[0][1] / T);
-    if (!tiles.has(k)) tiles.set(k, new RibbonBuilder());
+    if (!tiles.has(k)) tiles.set(k, new RibbonBuilder(world.yAt));
     tiles.get(k).add(p, ROAD_W[4], 4);
   }
   for (let c = 3; c >= 0; c--) for (const p of lists[c]) major.add(p, ROAD_W[c], c);
   const mat = layer(
     patch(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }), {
       key: 'road',
+      height: '0.',
       uniforms: { uDetail: world.detailU },
       vPars: 'attribute float aEx; varying vec2 vR; varying float vC;',
       vBegin: 'vR=uv; vC=aEx;',
@@ -326,6 +364,8 @@ export function buildSea(world, city, satNear, satFar) {
       diffuseColor.rgb = sw*.9;`);
 }
 function waterMesh(world, pts, index, key, order, uniforms, fPars, fColor) {
+  const { yAt } = world,
+    sea = key === 'sea' && yAt ? -world.site.elev : null; // biển ngang mực nước, sông hồ theo mặt đất
   const n = pts.length / 2;
   if (!n) return new THREE.Group();
   const pos = new Float32Array(n * 3),
@@ -333,6 +373,7 @@ function waterMesh(world, pts, index, key, order, uniforms, fPars, fColor) {
   for (let i = 0; i < n; i++) {
     pos[i * 3] = pts[i * 2];
     pos[i * 3 + 2] = pts[i * 2 + 1];
+    if (yAt) pos[i * 3 + 1] = sea ?? yAt(pts[i * 2], pts[i * 2 + 1]);
     nr[i * 3 + 1] = 1;
   }
   const g = new THREE.BufferGeometry();
@@ -342,6 +383,7 @@ function waterMesh(world, pts, index, key, order, uniforms, fPars, fColor) {
   const mat = layer(
     patch(new THREE.MeshStandardMaterial({ roughness: 0.14, metalness: 0, side: THREE.DoubleSide }), {
       key,
+      height: '0.',
       uniforms: { uDetail: world.detailU, ...uniforms },
       fPars: 'uniform sampler2D uDetail; ' + fPars,
       fColor,

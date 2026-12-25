@@ -7,6 +7,7 @@ export class Smoke {
   constructor(n = 420) {
     this.n = n;
     this.i = 0;
+    this.floor = 0.1; // hạt không rơi thấp hơn mặt đất
     this.p = new Float32Array(n * 3);
     this.v = new Float32Array(n * 3);
     this.a = new Float32Array(n * 4); // tuổi, đời, cỡ, alpha
@@ -54,7 +55,7 @@ export class Smoke {
       this.v[j + 1] += (0.5 - this.v[j + 1]) * k * 0.4;
       this.v[j + 2] += (wind.z - this.v[j + 2]) * k;
       this.p[j] += this.v[j] * dt;
-      this.p[j + 1] = Math.max(0.1, this.p[j + 1] + this.v[j + 1] * dt);
+      this.p[j + 1] = Math.max(this.floor, this.p[j + 1] + this.v[j + 1] * dt);
       this.p[j + 2] += this.v[j + 2] * dt;
     }
     for (const a of Object.values(this.g.attributes)) a.needsUpdate = true;

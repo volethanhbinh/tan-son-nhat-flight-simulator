@@ -531,7 +531,8 @@ export class Autopilot {
     } else if (this.athr && !ac.onGround) {
       // đang theo G/S thì chắc chắn là hạ cánh, cánh tà nấc nào cũng phải đóng ga; nếu không ga kẹt lại sau khi chạm đất
       const landing = m.vert === 'GS' || ac.flapLever >= 3;
-      if (!this.retard && d.raFt < (this.engaged ? 30 : 20) && d.vs < 0 && landing) {
+      // đáp nước thì đóng ga sớm hơn: chậm lại thì mũi mới ngóc đủ cao
+      if (!this.retard && d.raFt < (this.engaged ? 30 : ac.ditchAid ? 70 : 20) && d.vs < 0 && landing) {
         this.retard = true;
         this.events.push('retard');
       }

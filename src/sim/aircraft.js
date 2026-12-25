@@ -1,5 +1,6 @@
 import { Vector3, Quaternion, Euler } from 'three';
 import { DEG, RAD, KT, FT, G, FIELD_ELEV, clamp, lerp, smoothstep, table, approach, isa, tasToCas } from './units.js';
+import { Ditch } from './ditch.js';
 import { A320, GEAR, HARD_POINTS, FLAP_CONF, AERO } from './a320data.js';
 
 const _v = new Vector3(),
@@ -59,10 +60,13 @@ export class Engine {
 export class Aircraft {
   /**
    * env: { wind, paved(x,z) -> bool, obstacle(x,z) -> chiều cao so với mặt đất (m), wet: 0..1,
-   *        elev: độ cao MSL của mặt phẳng y = 0 (m), ground(x,z) -> cao độ y của mặt đất }
+   *        elev: độ cao MSL của mặt phẳng y = 0 (m), ground(x,z) -> cao độ y của mặt đất,
+   *        water(x,z) -> { y, kind } mặt nước, hoặc null }
    */
   constructor(env) {
     this.env = env;
+    this.ditch = new Ditch();
+    this.ditchValves = false; // nút DITCHING: đóng các van dưới bụng
     env.elev ??= FIELD_ELEV;
     env.ground ??= () => 0;
     this.groundY = 0; // cao độ y của mặt đất ngay dưới máy bay
@@ -122,6 +126,11 @@ export class Aircraft {
     this.roughness = 0;
     this.scraping = 0;
     this.scraped = false;
+    this.ditch.reset();
+    this.ditchValves = false;
+    this.afloat = false; // đang chạm mặt nước
+    this.spray = 0;
+    this.crashWet = false;
     this.alphaFloor = false;
     this.alphaProt = false;
     this.dragN = 0;
@@ -252,6 +261,15 @@ export class Aircraft {
     return d;
   }
 
+  /**
+   * Trợ lái đáp nước (của trò chơi, A320 thật không có): chỉ khi đã bật DITCHING, càng thu, thấp hơn 100 ft.
+   * Đang chìm nhanh thì vào sớm hơn. Đẩy ga lên cao để bay lại thì thôi trợ lái.
+   */
+  get ditchAid() {
+    const d = this.d;
+    return this.ditchValves && !this.gearDown && this.gearPos < 0.1 && this.lever < 0.7 && d.ra < Math.max(30, -6 * d.vs);
+  }
+
   /** Luật điều khiển fly-by-wire: đầu vào cần lái -> góc cánh lái. */
   fbw(dt) {
     const d = this.d,
@@ -259,7 +277,7 @@ export class Aircraft {
       inp = this.input,
       ap = this.ap;
     const V = Math.max(d.tas, 30);
-    const airborne = !this.onGround && this.airTime > 0.15;
+    const airborne = !this.onGround && !this.afloat && this.airTime > 0.15;
     const apOn = ap && ap.engaged;
     const qS = Math.max(d.qbar, 60) * A320.S;
     let elevCmd, ailCmd, rudCmd;
@@ -273,8 +291,14 @@ export class Aircraft {
       const sp = inp.pitch;
       const gammaPred = d.gamma + this.gammaDot / Math.max(d.La, 0.2);
       let qc;
+      const aid = this.ditchAid;
       if (apOn) {
         qc = qTurn + ap.pitchRate(d, this);
+        this.pitchHeld = false;
+      } else if (aid) {
+        // Trợ lái đáp nước: cần lái chọn tốc độ chìm thay vì hệ số tải, nên kéo quá tay cũng không vọt lên lại
+        const vs = clamp(-0.8 - 0.09 * Math.max(d.ra, 0) + sp * (sp > 0 ? 2 : 1.5), -4.5, -0.4);
+        qc = qTurn + clamp(1.3 * (vs / V - gammaPred), -4 * DEG, 4 * DEG);
         this.pitchHeld = false;
       } else if (Math.abs(sp) > 0.02) {
         const soft = this.airTime > 8 ? lerp(0.5, 1, smoothstep(30, 110, d.raFt)) : 1; // sát đất cần lái êm hơn, tránh vọt lên khi kéo bằng
@@ -328,7 +352,7 @@ export class Aircraft {
       } else {
         if (!this.rollHeld) {
           let ref = d.phi + d.p * 0.25;
-          if (Math.abs(ref) < 2.5 * DEG) ref = 0;
+          if (Math.abs(ref) < 2.5 * DEG || aid) ref = 0; // sát mặt nước thì tự về cánh ngang
           this.phiRef = clamp(ref, -33 * DEG, 33 * DEG);
           this.rollHeld = true;
         }
@@ -469,6 +493,7 @@ export class Aircraft {
       mainContact = 0,
       rough = 0;
     _q.copy(this.quat).conjugate();
+    const water = this.env.water && this.pos.y - this.groundY < 16 ? this.env.water : null; // chỉ hỏi mặt nước khi đã sát
     const steerMax = lerp(62, 5, smoothstep(6, 60, d.gs)) * DEG;
     for (const g of this.gear) {
       g.load = 0;
@@ -486,11 +511,16 @@ export class Aircraft {
         g.spin *= 1 - 0.1 * dt;
         continue;
       }
+      if (water && (this.afloat || water(this.pos.x + _r.x, this.pos.z + _r.z))) {
+        g.comp = 0; // bánh xe không đứng được trên mặt nước
+        continue;
+      }
       g.onGround = true;
       contact++;
       if (!g.steer) mainContact++;
       const comp = -y;
       _w.copy(this.omega).cross(g.p).applyQuaternion(this.quat).add(this.vel); // vận tốc điểm tiếp xúc
+      if (this.hitSlope(_w, this.pos.x + _r.x, this.pos.z + _r.z, wasOn ? 7 : 5.3)) return;
       let N = g.k * comp + g.c * -_w.y * (_w.y < 0 ? 1 : 0.6);
       if (comp > g.travel) N += (comp - g.travel) * g.k * 9;
       N = Math.max(0, N);
@@ -546,13 +576,35 @@ export class Aircraft {
     }
     this.roughness = rough;
 
+    // ---- Mặt nước ----
+    if (water) {
+      const bad = this.ditch.apply(this, water, _f, _t, _q, dt);
+      if (bad) return this.crash(bad, true);
+      this.afloat = this.ditch.wet;
+      this.spray = this.ditch.spray;
+      if (this.afloat && this.ap) this.ap.engaged = this.ap.athr = false;
+    } else if (this.afloat) {
+      this.afloat = false;
+      this.spray = 0;
+    }
+
     // ---- Điểm kết cấu chạm đất ----
     this.scraping = 0;
     for (const h of this.hard) {
       _r.copy(h.p).applyQuaternion(this.quat);
       const y = this.pos.y + _r.y - this.env.ground(this.pos.x + _r.x, this.pos.z + _r.z);
-      if (y >= 0) continue;
+      if (y >= 0 || (water && water(this.pos.x + _r.x, this.pos.z + _r.z))) continue;
       _w.copy(this.omega).cross(h.p).applyQuaternion(this.quat).add(this.vel);
+      if (this.afloat) {
+        // đang nổi mà trôi vào bờ
+        if (d.gs > 20) return this.crash('Máy bay đâm vào bờ', true);
+        const N = Math.min(-y * 2e5, 1.5e5);
+        _w.set(-_w.x * 6e4, N - _w.y * 4e4, -_w.z * 6e4).applyQuaternion(_q);
+        _f.add(_w);
+        _t.add(_v.copy(h.p).cross(_w));
+        continue;
+      }
+      if (this.hitSlope(_w, this.pos.x + _r.x, this.pos.z + _r.z, 4.5)) return;
       const gearUp = this.gearPos < 0.98;
       if (-_w.y > (gearUp ? 3 : 4.5) || (h.id === 'nose' && d.gs > 25) || (h.id.startsWith('wing') && d.gs > 25)) {
         this.crash(`Máy bay va chạm mặt đất (${h.name})`);
@@ -614,7 +666,7 @@ export class Aircraft {
       }
       this.airTime = 0;
     } else {
-      this.airTime += dt;
+      this.airTime = this.afloat ? 0 : this.airTime + dt;
       if (wasGround) this.events.push({ t: 'liftoff', ias: d.ias });
     }
 
@@ -627,8 +679,23 @@ export class Aircraft {
     if (!Number.isFinite(this.pos.x + this.quat.w)) this.crash('Lỗi tính toán vật lý');
   }
 
-  crash(reason) {
+  /** Đâm vào sườn dốc: vận tốc v của điểm chạm, chiếu theo pháp tuyến mặt đất, vượt max (m/s). Mặt đất phẳng thì không xét. */
+  hitSlope(v, x, z, max) {
+    const { ground } = this.env,
+      E = 8,
+      sx = (ground(x + E, z) - ground(x - E, z)) / (2 * E),
+      sz = (ground(x, z + E) - ground(x, z - E)) / (2 * E);
+    if (sx === 0 && sz === 0) return false;
+    const into = (v.x * sx + v.z * sz - v.y) / Math.hypot(sx, 1, sz);
+    if (into < max) return false;
+    this.crash(Math.hypot(sx, sz) > 0.06 ? 'Máy bay đâm vào sườn núi' : 'Máy bay va chạm mặt đất');
+    return true;
+  }
+
+  /** wet: vỡ trên mặt nước. */
+  crash(reason, wet = false) {
     if (this.crashed) return;
+    this.crashWet = wet;
     this.crashed = true;
     this.crashReason = reason;
     this.events.push({ t: 'crash', reason, vs: this.vel.y });

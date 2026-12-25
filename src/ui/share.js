@@ -48,7 +48,7 @@ export function landingCard(shot, info) {
     text(label, x + i * 275, 794, 22, 400, DIM);
   });
   if (info.host) text(info.host, PAD, 862, 24, 500, INK);
-  text('Bản đồ © OpenStreetMap contributors · Ảnh vệ tinh: Sentinel-2 cloudless by EOX', W - PAD, 862, 17, 400, DIM, 'right');
+  text('Bản đồ © OpenStreetMap contributors · Ảnh vệ tinh: Sentinel-2 cloudless by EOX · Độ cao: Copernicus WorldDEM-90 © DLR, Airbus DS', W - PAD, 862, 17, 400, DIM, 'right');
   return c;
 }
 

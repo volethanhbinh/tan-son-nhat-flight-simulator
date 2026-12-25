@@ -75,6 +75,7 @@ export class Replay {
       g.traffic.t = trafficT;
       g.traffic.update(0);
       g.smoke.clear();
+      g.wake.clear();
       g.syncView(true);
       g.state = state;
       g.cut = true;
@@ -135,6 +136,7 @@ export class Replay {
     for (const e of g.rec.events) {
       if (e.at <= from || e.at > this.t) continue;
       if (e.type === 'contact') g.contactFx(e, silent);
+      else if (e.type === 'splash') g.splashFx(e, silent);
       else if (e.type === 'crash') {
         g.boom();
         if (!silent) g.audio.explosion();
@@ -149,6 +151,7 @@ export class Replay {
       { t0, t1 } = this.clip,
       to = clamp(t, t0, t1);
     g.smoke.clear();
+    g.wake.clear();
     g.jolt = g.flash = 0;
     this.t = Math.max(t0, to - PREROLL);
     this.advance(0, true);
@@ -207,7 +210,7 @@ export class Replay {
           .clone()
           .addScaledVector(dir, along)
           .addScaledVector(right, across * side);
-        p.y = Math.max(h, g.world.heightAt(p.x, p.z) + 2);
+        p.y = g.world.groundAt(p.x, p.z) + Math.max(h, g.world.heightAt(p.x, p.z) + 2);
         return p;
       };
     // size: nửa chiều cao khung hình tính bằng mét tại máy bay; lift: điểm ngắm so với trọng tâm
@@ -255,7 +258,7 @@ export class Replay {
         el = clamp(lerp(-0.07, 0.07, u) + look.pitch, -1.2, 1.2),
         r = lerp(50, 43, u) * look.zoom * fit;
       cam.position.set(Math.sin(az) * Math.cos(el) * r, Math.sin(el) * r, -Math.cos(az) * Math.cos(el) * r).add(vPos);
-      cam.position.y = Math.max(cam.position.y, 1.3);
+      cam.position.y = Math.max(cam.position.y, g.world.groundAt(cam.position.x, cam.position.z) + 1.3);
       cam.fov = 42;
       cam.near = 1;
       cam.lookAt(_t.copy(vPos).setY(vPos.y + 1.4));
@@ -268,7 +271,7 @@ export class Replay {
     const size = lerp(s.size, 25, far) * fit,
       ds = cam.position.distanceTo(vPos);
     cam.fov = clamp(2 * Math.atan(size / ds) * RAD, 2.2, 86) * look.zoom;
-    cam.lookAt(_t.copy(vPos).setY(Math.max(0.5, vPos.y + lerp(s.lift, 1, far))));
+    cam.lookAt(_t.copy(vPos).setY(Math.max(g.world.groundAt(vPos.x, vPos.z) + 0.5, vPos.y + lerp(s.lift, 1, far))));
     cam.rotateY(look.yaw * 0.4);
     cam.rotateX(look.pitch * 0.4);
   }

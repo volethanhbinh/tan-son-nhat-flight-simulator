@@ -417,6 +417,25 @@ export class FlightMap {
     }
     return h;
   }
+  /** Đỉnh núi cao nhất trong 100 km sắp tới (y của gốc hiện hành); đất thấp hơn 100 m thì bỏ qua. */
+  highest(path) {
+    const { terrain } = this.g;
+    if (!terrain.on) return 0;
+    let h = 0,
+      left = 100000,
+      a = this.g.ac.pos;
+    for (const b of path) {
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1,
+        k = Math.min(1, left / l),
+        nx = (-(b.z - a.z) / l) * 600,
+        nz = ((b.x - a.x) / l) * 600;
+      for (const o of [-1, 0, 1]) h = Math.max(h, terrain.maxAlong(a.x + nx * o, a.z + nz * o, a.x + (b.x - a.x) * k + nx * o, a.z + (b.z - a.z) * k + nz * o));
+      left -= l;
+      if (left <= 0) break;
+      a = b;
+    }
+    return h > 100 ? h : 0;
+  }
   card() {
     if (!this.open) return;
     const { ac, ap } = this.g,
@@ -462,17 +481,20 @@ export class FlightMap {
         (air && d.gs > 30 ? ` · ${min < 1 ? 'dưới 1' : num(min)} phút` : ''),
     );
     // đường bay lúc đang vòng chưa thẳng ngay, nên chừa thêm khoảng trống 60 m
-    const top = this.tallest(way),
+    const city = this.tallest(way),
+      hill = plan ? 0 : this.highest(way), // theo lộ trình thì autopilot tự đổi độ cao, để cảnh báo địa hình lo
+      top = Math.max(city, hill),
+      clear = hill > city ? 300 : 60,
       { elev } = this.g.env,
       ilsAlt = ap.runway.airport.level(ILS_ALT),
-      low = top > 40 && ap.sel.alt * FT - elev < top + 60,
-      safe = Math.ceil((top + elev + 60) / FT / 250) * 250;
+      low = top > 40 && ap.sel.alt * FT - elev < top + clear,
+      safe = Math.ceil((top + elev + clear) / FT / 250) * 250;
     ui.set(
       'mapHint',
       plan && !low
         ? ''
         : low
-        ? `Trên đường có nhà cao ${num(top / FT)} ft. Đặt độ cao từ ${num(safe)} ft.`
+        ? `Trên đường có ${hill > city ? `núi cao ${num((hill + elev) / FT)}` : `nhà cao ${num(top / FT)}`} ft. Đặt độ cao từ ${num(safe)} ft.`
         : t.ils && ap.sel.alt > ilsAlt
           ? `Đặt độ cao ${num(ilsAlt)} ft trở xuống để bắt được ${ap.mode.rnp ? 'đường RNP' : 'tia ILS'}.`
           : active && !ap.engaged
